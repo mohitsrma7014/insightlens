@@ -1,0 +1,81 @@
+# InsightLens — Excel Root-Cause Analytics Dashboard
+
+Upload any Excel/CSV file and get an interactive dashboard that explains **what is driving your numbers**.
+
+- **Backend:** Django + Django REST Framework + pandas
+- **Frontend:** React (Vite) + Recharts
+
+## Features
+
+| Tab | What it does |
+|---|---|
+| **Overview** | KPI cards and auto-built charts. Add, edit, duplicate, reorder and resize charts and KPIs. The layout is saved per file. |
+| **Root cause** | Pick the "problem" (e.g. `Status = Rejected`, or a number like `Downtime`). It ranks the factors and groups that explain it, plus two-factor combinations. |
+| **Pareto 80/20** | Finds the "vital few" categories that cause most of the total. |
+| **Trends** | Day/week/month/quarter/year trends with a moving average, change %, peak and low. Compare by any category. |
+| **Anomalies** | Flags unusual spikes and drops against a rolling baseline, and shows which factors changed in that period. |
+| **Data & columns** | Column profile (type, missing %, distinct values), fixing wrongly detected types, and a searchable/sortable row table. |
+
+Also included:
+- Global filters (category / number range / date range / text) that apply to every tab
+- Click any bar to drill down
+- Export filtered rows as CSV
+- Dark mode
+- Multi-sheet Excel support
+- Auto-detection of the header row, even with title rows above it
+
+## Setup (Windows, first time)
+
+Requires **Python 3.11+**, **Node.js 20+** and **Git**.
+
+### 1. Backend
+```cmd
+cd backend
+python -m venv venv
+venv\Scripts\activate
+pip install -r requirements.txt
+python manage.py migrate
+python manage.py runserver
+```
+Leave this window open. The API runs at http://127.0.0.1:8000/api/health/
+
+### 2. Frontend (new terminal)
+```cmd
+cd frontend
+npm install
+npm run dev
+```
+Open **http://localhost:5173**
+
+### Next time
+Double-click `start_backend.bat` and `start_frontend.bat`, or run the two "runserver" and "npm run dev" commands.
+
+## Try it
+Upload `sample_data/sample_quality_data.xlsx`. It is synthetic manufacturing data with planted causes:
+- Supplier "Apex Metals" has a high rejection rate
+- Machine M-08 on the Night shift has a very high rejection rate
+- Week 27 has a spike on Line 3
+- Rejections rise when furnace temperature is high
+
+## Project structure
+```
+backend/
+  api/analytics.py   ← all analysis logic (typing, filters, trends, pareto, drivers, anomalies)
+  api/store.py       ← file ingest + in-memory cache
+  api/views.py       ← REST endpoints
+frontend/src/
+  App.jsx            ← layout, dataset + filter state
+  views/             ← one file per tab
+  components/        ← charts, filter bar, sidebar, UI controls
+  lib/               ← API client, palette, formatting, heuristics
+```
+
+## API (all analysis calls are POST with JSON `{filters: [...], ...}`)
+- `GET/POST /api/datasets/` — list / upload (`multipart file`)
+- `GET/PATCH/DELETE /api/datasets/<id>/` — details+profile / change sheet, column types, layout
+- `POST /api/datasets/<id>/<kind>/` where kind is `overview, kpis, chart, trend, pareto, drivers, anomalies, rows, export`
+
+## Notes
+- Uploaded files are stored in `backend/media/`, which git ignores. **Never commit company data.**
+- Root-cause results show *associations*, not proof. Confirm them with the process owners.
+- To use a different backend URL, create `frontend/.env` with `VITE_API_URL=http://host:8000/api`.

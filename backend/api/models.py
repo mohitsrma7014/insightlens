@@ -1,0 +1,21 @@
+from django.db import models
+
+
+class Dataset(models.Model):
+    name = models.CharField(max_length=255)
+    file = models.FileField(upload_to="uploads/")
+    sheet = models.CharField(max_length=255, blank=True, default="")
+    sheets = models.JSONField(default=list, blank=True)
+    column_types = models.JSONField(default=dict, blank=True)
+    row_count = models.IntegerField(default=0)
+    column_count = models.IntegerField(default=0)
+    # Saved custom charts / dashboard layout for this dataset
+    layout = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return self.name

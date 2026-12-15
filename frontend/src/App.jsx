@@ -1,0 +1,242 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { api, errMsg } from './lib/api'
+import { AppCtx, columnsByType, useApp } from './lib/context'
+import { getPalette } from './lib/palette'
+import { useAnalysis } from './lib/useAnalysis'
+import { downloadBlob } from './lib/format'
+import Sidebar, { UploadZone } from './components/Sidebar'
+import FilterBar from './components/FilterBar'
+import { ErrorBox, Icon, Loading } from './components/ui'
+import Overview from './views/Overview'
+import Trends from './views/Trends'
+import Pareto from './views/Pareto'
+import RootCause from './views/RootCause'
+import Anomalies from './views/Anomalies'
+import DataView from './views/DataView'
+
+const TABS = [
+  { id: 'overview', label: 'Overview', View: Overview },
+  { id: 'rootcause', label: 'Root cause', View: RootCause },
+  { id: 'pareto', label: 'Pareto 80/20', View: Pareto },
+  { id: 'trends', label: 'Trends', View: Trends },
+  { id: 'anomalies', label: 'Anomalies', View: Anomalies },
+  { id: 'data', label: 'Data & columns', View: DataView },
+]
+
+const store = {
+  get: (k, d) => {
+    try {
+      return localStorage.getItem(k) ?? d
+    } catch {
+      return d
+    }
+  },
+  set: (k, v) => {
+    try {
+      localStorage.setItem(k, v)
+    } catch {
+      /* storage unavailable */
+    }
+  },
+}
+
+export default function App() {
+  const [theme, setTheme] = useState(() => store.get('il-theme', 'light'))
+  const [datasets, setDatasets] = useState([])
+  const [activeId, setActiveId] = useState(null)
+  const [dataset, setDataset] = useState(null)
+  const [loadError, setLoadError] = useState(null)
+  const [filters, setFilters] = useState([])
+  const [tab, setTab] = useState('overview')
+  const [uploading, setUploading] = useState(false)
+  const [progress, setProgress] = useState(0)
+  const [toast, setToast] = useState(null)
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    store.set('il-theme', theme)
+  }, [theme])
+
+  const notify = (msg) => {
+    setToast(msg)
+    setTimeout(() => setToast(null), 3500)
+  }
+
+  const refreshList = useCallback(() => api.list().then(setDatasets).catch((e) => setLoadError(errMsg(e))), [])
+
+  useEffect(() => {
+    api
+      .list()
+      .then((list) => {
+        setDatasets(list)
+        const last = Number(store.get('il-last', 0))
+        const pick = list.find((d) => d.id === last) || list[0]
+        if (pick) setActiveId(pick.id)
+      })
+      .catch((e) => setLoadError(errMsg(e)))
+  }, [])
+
+  useEffect(() => {
+    if (!activeId) {
+      setDataset(null)
+      return
+    }
+    store.set('il-last', String(activeId))
+    setDataset(null)
+    setFilters([])
+    setLoadError(null)
+    api.get(activeId).then(setDataset).catch((e) => setLoadError(errMsg(e)))
+  }, [activeId])
+
+  const upload = async (file) => {
+    setUploading(true)
+    setProgress(0)
+    try {
+      const ds = await api.upload(file, setProgress)
+      await refreshList()
+      setActiveId(ds.id)
+      setTab('overview')
+      notify(`Loaded ${ds.rows.toLocaleString()} rows from ${ds.name}`)
+    } catch (e) {
+      notify(errMsg(e))
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  const remove = async (id) => {
+    await api.remove(id).catch((e) => notify(errMsg(e)))
+    const list = await api.list()
+    setDatasets(list)
+    if (id === activeId) setActiveId(list[0]?.id || null)
+  }
+
+  const update = useCallback(
+    async (body, { resetFilters = false } = {}) => {
+      try {
+        const ds = await api.update(dataset.id, body)
+        setDataset(ds)
+        if (resetFilters) setFilters([])
+        refreshList()
+        return ds
+      } catch (e) {
+        notify(errMsg(e))
+      }
+    },
+    [dataset, refreshList],
+  )
+
+  const ctx = useMemo(() => {
+    if (!dataset) return null
+    const cols = columnsByType(dataset.profile)
+    return {
+      dataset,
+      profile: dataset.profile,
+      cols,
+      filters,
+      setFilters,
+      addFilter: (f) => setFilters((prev) => [...prev.filter((x) => x.column !== f.column), f]),
+      pal: getPalette(theme),
+      theme,
+      saveLayout: (layout) => {
+        setDataset((d) => ({ ...d, layout }))
+        api.update(dataset.id, { layout }).catch((e) => notify(errMsg(e)))
+      },
+      setColumnType: (col, type) => {
+        setFilters((prev) => prev.filter((f) => f.column !== col))
+        update({ column_types: { [col]: type } })
+      },
+    }
+  }, [dataset, filters, theme, update])
+
+  const exportCsv = async () => {
+    try {
+      const blob = await api.exportCsv(dataset.id, filters)
+      downloadBlob(blob, `${dataset.name.replace(/\.[^.]+$/, '')}_filtered.csv`)
+    } catch (e) {
+      notify(errMsg(e))
+    }
+  }
+
+  const View = TABS.find((t) => t.id === tab)?.View || Overview
+
+  return (
+    <div className="app">
+      <Sidebar datasets={datasets} activeId={activeId} onSelect={setActiveId} onUpload={upload} onDelete={remove} uploading={uploading} progress={progress} />
+      <main className="main">
+        {!dataset ? (
+          <div className="scroll">
+            {loadError && <div className="content"><ErrorBox error={loadError} /></div>}
+            {activeId && !loadError ? (
+              <div className="content"><Loading height={400} /></div>
+            ) : (
+              !loadError && (
+                <div className="empty hero">
+                  <h2>Find out what’s driving your numbers</h2>
+                  <p>Upload any Excel or CSV file. InsightLens detects the columns, builds a dashboard, and points out likely root causes.</p>
+                  <div style={{ marginTop: 22 }}><UploadZone onFile={upload} uploading={uploading} progress={progress} large /></div>
+                  <div className="steps">
+                    <div><b>1. Upload</b>Any sheet layout. Title rows above the header are handled.</div>
+                    <div><b>2. Explore</b>Filter, drill down by clicking bars, and build your own charts.</div>
+                    <div><b>3. Find causes</b>Root cause, Pareto 80/20 and anomaly tabs explain the “why”.</div>
+                  </div>
+                </div>
+              )
+            )}
+          </div>
+        ) : (
+          <AppCtx.Provider value={ctx}>
+            <Header dataset={dataset} onSheet={(sheet) => update({ sheet, layout: [] }, { resetFilters: true })} onExport={exportCsv} theme={theme} setTheme={setTheme} />
+            <nav className="tabs" role="tablist">
+              {TABS.map((t) => (
+                <button key={t.id} role="tab" aria-selected={tab === t.id} className={`tab ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)}>
+                  {t.label}
+                </button>
+              ))}
+            </nav>
+            <FilterRow />
+            <div className="scroll">
+              <div className="content">
+                <View key={`${dataset.id}-${dataset.sheet}-${tab}`} />
+              </div>
+            </div>
+          </AppCtx.Provider>
+        )}
+      </main>
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  )
+}
+
+function FilterRow() {
+  const { dataset, filters } = useApp()
+  const { data } = useAnalysis(dataset.id, 'kpis', { items: [{ agg: 'count' }], filters }, filters.length > 0)
+  return <FilterBar filteredRows={filters.length ? data?.filtered_rows : dataset.rows} />
+}
+
+function Header({ dataset, onSheet, onExport, theme, setTheme }) {
+  return (
+    <header className="topbar">
+      <div style={{ minWidth: 0 }}>
+        <h1 title={dataset.name}>{dataset.name}</h1>
+        <div className="sub">
+          {dataset.rows.toLocaleString()} rows · {dataset.columns} columns
+        </div>
+      </div>
+      {dataset.sheets?.length > 1 && (
+        <select className="select" value={dataset.sheet} onChange={(e) => onSheet(e.target.value)} title="Sheet" style={{ maxWidth: 200 }}>
+          {dataset.sheets.map((s) => (
+            <option key={s} value={s}>Sheet: {s}</option>
+          ))}
+        </select>
+      )}
+      <span className="spacer" />
+      <button className="btn" onClick={onExport} title="Download the filtered rows as CSV">
+        <Icon name="download" size={15} /> Export CSV
+      </button>
+      <button className="btn icon" style={{ width: 32, height: 32 }} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} title="Toggle dark mode" aria-label="Toggle dark mode">
+        <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
+      </button>
+    </header>
+  )
+}
