@@ -8,7 +8,7 @@ from threading import Lock
 import pandas as pd
 from django.conf import settings
 
-from . import analytics
+from . import analytics, cleaning
 
 _CACHE = OrderedDict()
 _LOCK = Lock()
@@ -37,6 +37,8 @@ def ingest(dataset, sheet=None):
     dataset.sheets = sheets
     dataset.column_types = types
     dataset.row_count = len(raw)
+    dataset.raw_row_count = len(raw)
+    dataset.cleaning = []
     dataset.column_count = raw.shape[1]
     dataset.save()
     invalidate(dataset.id)
@@ -49,8 +51,8 @@ def invalidate(dataset_id):
             _CACHE.pop(key, None)
 
 
-def load(dataset):
-    """Return the typed DataFrame for a dataset (cached)."""
+def load_both(dataset):
+    """Return (raw, typed_and_cleaned) DataFrames for a dataset (cached)."""
     key = (dataset.id, dataset.updated_at.isoformat())
     with _LOCK:
         if key in _CACHE:
@@ -62,13 +64,27 @@ def load(dataset):
         key = (dataset.id, dataset.updated_at.isoformat())
     raw = pd.read_pickle(path)
     df = analytics.apply_types(raw, dataset.column_types)
+    df = cleaning.apply_steps(raw, df, dataset.column_types, dataset.cleaning)
     with _LOCK:
         for k in [k for k in _CACHE if k[0] == dataset.id]:
             _CACHE.pop(k, None)
-        _CACHE[key] = df
+        _CACHE[key] = (raw, df)
         while len(_CACHE) > _MAX_ITEMS:
             _CACHE.popitem(last=False)
-    return df
+    return raw, df
+
+
+def load(dataset):
+    """Return the typed, cleaned DataFrame used by every analysis."""
+    return load_both(dataset)[1]
+
+
+def sync_counts(dataset):
+    """Store current row/column counts without touching updated_at (keeps the cache valid)."""
+    raw, df = load_both(dataset)
+    type(dataset).objects.filter(pk=dataset.pk).update(row_count=len(df), column_count=df.shape[1],
+                                                       raw_row_count=len(raw))
+    dataset.row_count, dataset.column_count, dataset.raw_row_count = len(df), df.shape[1], len(raw)
 
 
 def delete_files(dataset):

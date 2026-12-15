@@ -120,7 +120,7 @@ def read_table(path, sheet=None):
 # ----------------------------------------------------------------------------
 def _try_numeric(s):
     cleaned = s.astype(str).str.strip().str.replace(",", "", regex=False).str.replace("%", "", regex=False)
-    cleaned = cleaned.replace({"": None, "nan": None, "None": None, "-": None})
+    cleaned = cleaned.mask(cleaned.str.lower().isin(_PLACEHOLDERS))
     return pd.to_numeric(cleaned, errors="coerce")
 
 
@@ -204,9 +204,17 @@ def convert_column(s, col_type):
         if out is None:
             out = pd.to_datetime(s.astype(str), errors="coerce", format="mixed", dayfirst=_dayfirst(s.astype(str)))
         return out
-    # category / text -> clean strings, keep missing as missing
-    out = s.map(lambda v: None if (v is None or (isinstance(v, float) and math.isnan(v))) else _fmt(v))
-    return out.astype(object)
+    # category / text -> clean strings; empty cells and placeholders (N/A, -, #N/A...) become missing
+    def clean(v):
+        if v is None or (isinstance(v, float) and math.isnan(v)) or v is pd.NaT:
+            return None
+        txt = _fmt(v)
+        return None if txt.lower() in _PLACEHOLDERS else txt
+
+    return s.map(clean).astype(object)
+
+
+_PLACEHOLDERS = {"", "nan", "none", "null", "n/a", "na", "#n/a", "-", "--", "?", "#value!", "#ref!", "#div/0!", "nil"}
 
 
 def _fmt(v):

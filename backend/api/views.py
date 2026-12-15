@@ -8,7 +8,7 @@ from rest_framework.decorators import api_view, parser_classes
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 
-from . import analytics, store
+from . import analytics, cleaning, store
 from .models import Dataset
 
 ALLOWED_EXT = (".xlsx", ".xlsm", ".xls", ".csv")
@@ -21,6 +21,9 @@ def serialize(ds, with_profile=False):
         "sheet": ds.sheet,
         "sheets": ds.sheets,
         "rows": ds.row_count,
+        "raw_rows": ds.raw_row_count or ds.row_count,
+        "cleaning": ds.cleaning or [],
+        "cleaning_steps": len(ds.cleaning or []),
         "columns": ds.column_count,
         "column_types": ds.column_types,
         "layout": ds.layout,
@@ -29,6 +32,8 @@ def serialize(ds, with_profile=False):
     }
     if with_profile:
         df = store.load(ds)
+        data["rows"] = len(df)
+        data["columns"] = df.shape[1]
         data["profile"] = analytics.profile(df, ds.column_types)
     return data
 
@@ -61,7 +66,14 @@ def datasets(request):
         store.delete_files(ds)
         ds.delete()
         return error(f"Could not read this file: {exc}")
-    return Response(serialize(ds, with_profile=True), status=status.HTTP_201_CREATED)
+    data = serialize(ds, with_profile=True)
+    try:
+        raw, df = store.load_both(ds)
+        q = cleaning.quality(raw, df, ds.column_types, ds.cleaning)
+        data["quality"] = {"issue_count": q["issue_count"], "high": q["high"], "score": q["score"]}
+    except Exception:
+        traceback.print_exc()
+    return Response(data, status=status.HTTP_201_CREATED)
 
 
 @api_view(["GET", "PATCH", "DELETE"])
@@ -84,17 +96,24 @@ def dataset_detail(request, pk):
                 if col in types and t in analytics.COLUMN_TYPES:
                     types[col] = t
             ds.column_types = types
+        if "cleaning" in body and isinstance(body["cleaning"], list):
+            ds.cleaning = [s for s in body["cleaning"] if isinstance(s, dict) and s.get("op")]
         if body.get("sheet") and body["sheet"] != ds.sheet:
             try:
-                store.ingest(ds, body["sheet"])
+                store.ingest(ds, body["sheet"])  # new sheet -> cleaning steps reset
             except Exception as exc:
                 return error(f"Could not read sheet: {exc}")
         ds.save()
         store.invalidate(ds.id)
+        try:
+            store.sync_counts(ds)
+        except Exception as exc:
+            traceback.print_exc()
+            return error(f"Could not apply changes: {exc}")
     return Response(serialize(ds, with_profile=True))
 
 
-ANALYSES = {"overview", "chart", "trend", "pareto", "drivers", "anomalies", "rows", "kpis", "export"}
+ANALYSES = {"quality", "overview", "chart", "trend", "pareto", "drivers", "anomalies", "rows", "kpis", "export"}
 
 
 @api_view(["POST"])
@@ -104,6 +123,9 @@ def analyze(request, pk, kind):
     ds = get_object_or_404(Dataset, pk=pk)
     body = request.data or {}
     try:
+        if kind == "quality":  # always on the whole (cleaned) dataset, ignores filters
+            raw, full = store.load_both(ds)
+            return Response(cleaning.quality(raw, full, ds.column_types, ds.cleaning))
         full = store.load(ds)
         df = analytics.apply_filters(full, body.get("filters") or [])
         types = ds.column_types

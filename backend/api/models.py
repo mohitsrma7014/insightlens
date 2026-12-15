@@ -7,7 +7,10 @@ class Dataset(models.Model):
     sheet = models.CharField(max_length=255, blank=True, default="")
     sheets = models.JSONField(default=list, blank=True)
     column_types = models.JSONField(default=dict, blank=True)
-    row_count = models.IntegerField(default=0)
+    row_count = models.IntegerField(default=0)  # rows after cleaning
+    raw_row_count = models.IntegerField(default=0)  # rows in the original file
+    # Data-cleaning steps, replayed on the original data every time it loads (undoable)
+    cleaning = models.JSONField(default=list, blank=True)
     column_count = models.IntegerField(default=0)
     # Saved custom charts / dashboard layout for this dataset
     layout = models.JSONField(default=list, blank=True)

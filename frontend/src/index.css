@@ -236,3 +236,23 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13px; }
 .type-pick button.on { border-color: var(--accent); background: var(--accent-soft); }
 
 .toast { position: fixed; bottom: 20px; right: 20px; background: var(--ink); color: var(--surface); padding: 10px 14px; border-radius: var(--radius-sm); font-size: 13px; z-index: 60; box-shadow: 0 8px 24px rgba(0,0,0,.2); }
+
+/* ---------- Data quality ---------- */
+.qbanner { display: flex; align-items: center; gap: 10px; padding: 9px 24px; background: var(--warning-bg); color: var(--ink); border-bottom: 1px solid var(--border); font-size: 13px; }
+.qbanner.high { background: var(--critical-bg); }
+.qbanner .qicon { color: var(--serious); font-size: 15px; }
+.qbanner.high .qicon { color: var(--critical); }
+.tab .tbadge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 9px; font-size: 11px; font-weight: 700; background: var(--warning-bg); color: var(--serious); }
+.tab .tbadge.high { background: var(--critical-bg); color: var(--critical); }
+.tab .tbadge.ok { background: var(--good-bg); color: var(--good); }
+.qactions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+.qactions .muted { flex: 1 1 320px; }
+.qtypes { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.qtype { padding: 14px; gap: 12px; }
+.qtype-head { display: flex; gap: 10px; align-items: center; }
+.qtype-icon { width: 34px; height: 34px; border-radius: 8px; background: var(--surface-2); display: grid; place-items: center; font-weight: 700; color: var(--ink-2); flex-shrink: 0; }
+.qtype-actions, .qfix { display: flex; flex-wrap: wrap; gap: 6px; }
+.qtable td.wrap { white-space: normal; max-width: 460px; min-width: 260px; }
+.qtable td { vertical-align: top; }
+.steps-log { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.steps-log li span { margin-right: 12px; }

@@ -9,6 +9,7 @@ Upload any Excel/CSV file and get an interactive dashboard that explains **what 
 
 | Tab | What it does |
 |---|---|
+| **Data quality** | Finds missing values, invalid entries (e.g. "120 pcs" in a number column), duplicate rows, inconsistent spellings ("Line 1" / "LINE-1"), outliers, and empty or single-value columns. You can fix each issue on its own, fix all issues of one type, or "Fix all recommended". Every step can be undone, and the original file is never changed. A warning banner appears on every tab while issues remain. |
 | **Overview** | KPI cards and auto-built charts. Add, edit, duplicate, reorder and resize charts and KPIs. The layout is saved per file. |
 | **Root cause** | Pick the "problem" (e.g. `Status = Rejected`, or a number like `Downtime`). It ranks the factors and groups that explain it, plus two-factor combinations. |
 | **Pareto 80/20** | Finds the "vital few" categories that cause most of the total. |
@@ -51,7 +52,8 @@ Open **http://localhost:5173**
 Double-click `start_backend.bat` and `start_frontend.bat`, or run the two "runserver" and "npm run dev" commands.
 
 ## Try it
-Upload `sample_data/sample_quality_data.xlsx`. It is synthetic manufacturing data with planted causes:
+Upload `sample_data/sample_messy_data.xlsx` to see the data quality checks and cleaning in action, or
+upload `sample_data/sample_quality_data.xlsx` (clean). It is synthetic manufacturing data with planted causes:
 - Supplier "Apex Metals" has a high rejection rate
 - Machine M-08 on the Night shift has a very high rejection rate
 - Week 27 has a spike on Line 3
@@ -72,8 +74,8 @@ frontend/src/
 
 ## API (all analysis calls are POST with JSON `{filters: [...], ...}`)
 - `GET/POST /api/datasets/` — list / upload (`multipart file`)
-- `GET/PATCH/DELETE /api/datasets/<id>/` — details+profile / change sheet, column types, layout
-- `POST /api/datasets/<id>/<kind>/` where kind is `overview, kpis, chart, trend, pareto, drivers, anomalies, rows, export`
+- `GET/PATCH/DELETE /api/datasets/<id>/` — details+profile / change sheet, column types, layout, cleaning steps
+- `POST /api/datasets/<id>/<kind>/` where kind is `quality, overview, kpis, chart, trend, pareto, drivers, anomalies, rows, export`
 
 ## Notes
 - Uploaded files are stored in `backend/media/`, which git ignores. **Never commit company data.**

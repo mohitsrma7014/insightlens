@@ -13,9 +13,11 @@ import Pareto from './views/Pareto'
 import RootCause from './views/RootCause'
 import Anomalies from './views/Anomalies'
 import DataView from './views/DataView'
+import DataQuality, { QualityBanner, useQuality } from './views/DataQuality'
 
 const TABS = [
   { id: 'overview', label: 'Overview', View: Overview },
+  { id: 'quality', label: 'Data quality', View: DataQuality },
   { id: 'rootcause', label: 'Root cause', View: RootCause },
   { id: 'pareto', label: 'Pareto 80/20', View: Pareto },
   { id: 'trends', label: 'Trends', View: Trends },
@@ -51,6 +53,7 @@ export default function App() {
   const [uploading, setUploading] = useState(false)
   const [progress, setProgress] = useState(0)
   const [toast, setToast] = useState(null)
+  const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -96,7 +99,12 @@ export default function App() {
       await refreshList()
       setActiveId(ds.id)
       setTab('overview')
-      notify(`Loaded ${ds.rows.toLocaleString()} rows from ${ds.name}`)
+      const q = ds.quality
+      notify(
+        q?.issue_count
+          ? `Loaded ${ds.rows.toLocaleString()} rows · ⚠ ${q.issue_count} data issue${q.issue_count > 1 ? 's' : ''} found — see Data quality`
+          : `Loaded ${ds.rows.toLocaleString()} rows · no data issues found`,
+      )
     } catch (e) {
       notify(errMsg(e))
     } finally {
@@ -142,12 +150,19 @@ export default function App() {
         setDataset((d) => ({ ...d, layout }))
         api.update(dataset.id, { layout }).catch((e) => notify(errMsg(e)))
       },
+      busy,
+      setCleaning: async (cleaning, msg) => {
+        setBusy(true)
+        const ds = await update({ cleaning })
+        setBusy(false)
+        if (ds) notify(`${msg || 'Cleaning updated'} · ${ds.rows.toLocaleString()} rows, ${ds.columns} columns`)
+      },
       setColumnType: (col, type) => {
         setFilters((prev) => prev.filter((f) => f.column !== col))
         update({ column_types: { [col]: type } })
       },
     }
-  }, [dataset, filters, theme, update])
+  }, [dataset, filters, theme, update, busy])
 
   const exportCsv = async () => {
     try {
@@ -187,17 +202,12 @@ export default function App() {
         ) : (
           <AppCtx.Provider value={ctx}>
             <Header dataset={dataset} onSheet={(sheet) => update({ sheet, layout: [] }, { resetFilters: true })} onExport={exportCsv} theme={theme} setTheme={setTheme} />
-            <nav className="tabs" role="tablist">
-              {TABS.map((t) => (
-                <button key={t.id} role="tab" aria-selected={tab === t.id} className={`tab ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)}>
-                  {t.label}
-                </button>
-              ))}
-            </nav>
-            <FilterRow />
+            <Tabs tab={tab} setTab={setTab} />
+            {tab !== 'quality' && <QualityBanner key={`${dataset.id}-${dataset.updated_at}`} onOpen={() => setTab('quality')} />}
+            {tab !== 'quality' && <FilterRow />}
             <div className="scroll">
               <div className="content">
-                <View key={`${dataset.id}-${dataset.sheet}-${tab}`} />
+                <View key={`${dataset.id}-${dataset.sheet}-${dataset.updated_at}-${tab}`} />
               </div>
             </div>
           </AppCtx.Provider>
@@ -205,6 +215,22 @@ export default function App() {
       </main>
       {toast && <div className="toast">{toast}</div>}
     </div>
+  )
+}
+
+function Tabs({ tab, setTab }) {
+  const { data: q } = useQuality()
+  return (
+    <nav className="tabs" role="tablist">
+      {TABS.map((t) => (
+        <button key={t.id} role="tab" aria-selected={tab === t.id} className={`tab ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)}>
+          {t.label}
+          {t.id === 'quality' && q && (
+            <span className={`tbadge ${q.issue_count === 0 ? 'ok' : q.high ? 'high' : ''}`}>{q.issue_count === 0 ? '✓' : q.issue_count}</span>
+          )}
+        </button>
+      ))}
+    </nav>
   )
 }
 
@@ -221,6 +247,7 @@ function Header({ dataset, onSheet, onExport, theme, setTheme }) {
         <h1 title={dataset.name}>{dataset.name}</h1>
         <div className="sub">
           {dataset.rows.toLocaleString()} rows · {dataset.columns} columns
+          {dataset.cleaning_steps > 0 && <> · <span title="Cleaning steps applied (see Data quality)">cleaned ({dataset.cleaning_steps} step{dataset.cleaning_steps > 1 ? 's' : ''}, {dataset.raw_rows.toLocaleString()} rows in file)</span></>}
         </div>
       </div>
       {dataset.sheets?.length > 1 && (
