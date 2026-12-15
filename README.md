@@ -3,14 +3,14 @@
 Upload any Excel/CSV file and get an interactive dashboard that explains **what is driving your numbers**.
 
 - **Backend:** Django + Django REST Framework + pandas
-- **Frontend:** React (Vite) + Recharts
+- **Frontend:** React (Vite) + Recharts + three.js (3D)
 
 ## Features
 
 | Tab | What it does |
 |---|---|
 | **Data quality** | Finds missing values, invalid entries (e.g. "120 pcs" in a number column), duplicate rows, inconsistent spellings ("Line 1" / "LINE-1"), outliers, and empty or single-value columns. You can fix each issue on its own, fix all issues of one type, or "Fix all recommended". Every step can be undone, and the original file is never changed. A warning banner appears on every tab while issues remain. |
-| **Overview** | KPI cards and auto-built charts. Add, edit, duplicate, reorder and resize charts and KPIs. The layout is saved per file. |
+| **Overview** | **Smart insights** (auto-found biggest driver, risky combination, 80/20, trend and anomaly, each linking to details), a **3D problem hot-spot map** (drag to rotate, click a bar to drill in, with an exact heatmap toggle), and animated KPI cards with sparklines. Also auto-built charts. Add, edit, duplicate, reorder and resize charts and KPIs. The layout is saved per file. |
 | **Root cause** | Pick the "problem" (e.g. `Status = Rejected`, or a number like `Downtime`). It ranks the factors and groups that explain it, plus two-factor combinations. |
 | **Pareto 80/20** | Finds the "vital few" categories that cause most of the total. |
 | **Trends** | Day/week/month/quarter/year trends with a moving average, change %, peak and low. Compare by any category. |
@@ -18,6 +18,7 @@ Upload any Excel/CSV file and get an interactive dashboard that explains **what 
 | **Data & columns** | Column profile (type, missing %, distinct values), fixing wrongly detected types, and a searchable/sortable row table. |
 
 Also included:
+- Modern dark/light design with glass surfaces, animations and 3D effects (respects the OS "reduce motion" setting)
 - Global filters (category / number range / date range / text) that apply to every tab
 - Click any bar to drill down
 - Export filtered rows as CSV

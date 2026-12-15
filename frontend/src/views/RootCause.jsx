@@ -5,6 +5,7 @@ import { fmt } from '../lib/format'
 import { Card, ColumnChips, Empty, ErrorBox, Field, Loading, Seg, Select } from '../components/ui'
 import { SeriesChart } from '../components/charts'
 import { badValue, guessTarget } from '../lib/guess'
+import FactorMap from '../components/FactorMap'
 
 export default function RootCause() {
   const { dataset, cols, filters, addFilter, pal } = useApp()
@@ -135,6 +136,15 @@ export default function RootCause() {
                 </div>
               </Card>
             </div>
+
+            {(() => {
+              const top = data.factors.filter((f) => f.kind === 'category' && !f.possible_leak).map((f) => f.column)
+              return top.length >= 2 ? (
+                <div className="span-12">
+                  <FactorMap target={body.target} defaultX={top[0]} defaultY={top[1]} title="3D factor map" />
+                </div>
+              ) : null
+            })()}
 
             {data.combos.length > 0 && (
               <div className="span-12">

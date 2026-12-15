@@ -25,8 +25,8 @@ export function UploadZone({ onFile, uploading, progress, large = false }) {
       onKeyDown={(e) => e.key === 'Enter' && input.current?.click()}
     >
       <input ref={input} type="file" accept=".xlsx,.xls,.xlsm,.csv" hidden onChange={(e) => { pick(e.target.files); e.target.value = '' }} />
-      <div style={{ color: 'var(--accent)', marginBottom: 4 }}>
-        <Icon name="upload" size={large ? 26 : 18} />
+      <div className="up-ico" style={large ? { width: 46, height: 46 } : undefined}>
+        <Icon name="upload" size={large ? 24 : 18} />
       </div>
       <div className="big">{uploading ? (progress < 1 ? `Uploading… ${Math.round(progress * 100)}%` : 'Analysing columns…') : 'Upload Excel / CSV'}</div>
       <div className="hint">Drag & drop or click · .xlsx .xls .csv</div>

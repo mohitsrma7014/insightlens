@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import {
   Area,
   AreaChart,
@@ -16,6 +17,9 @@ import {
 } from 'recharts'
 import { fmt, fmtCompact } from '../lib/format'
 import { useApp } from '../lib/context'
+import { reducedMotion } from '../lib/motion'
+
+const anim = !reducedMotion()
 
 const trunc = (s, n = 16) => {
   const t = String(s ?? '')
@@ -69,6 +73,7 @@ function axisProps(pal) {
  */
 export function SeriesChart({ rows, keys, type = 'bar', colors, height = 280, onSelect, valueLabel }) {
   const { pal } = useApp()
+  const uid = useId().replace(/:/g, '')
   const ax = axisProps(pal)
   const grid = <CartesianGrid stroke={pal.grid} vertical={false} />
   const hint = onSelect ? 'Click to filter by this value' : null
@@ -85,15 +90,23 @@ export function SeriesChart({ rows, keys, type = 'bar', colors, height = 280, on
         {legend}
         <ResponsiveContainer width="100%" height={height}>
           <Chart data={rows} margin={{ top: 8, right: 12, bottom: 4, left: 0 }}>
+            <defs>
+              {keys.map((k, i) => (
+                <linearGradient key={k} id={`ga-${uid}-${i}`} x1="0" x2="0" y1="0" y2="1">
+                  <stop offset="0" stopColor={colors[k]} stopOpacity={0.4} />
+                  <stop offset="1" stopColor={colors[k]} stopOpacity={0.02} />
+                </linearGradient>
+              ))}
+            </defs>
             {grid}
             <XAxis dataKey="x" {...ax} tickFormatter={(v) => trunc(v, 12)} minTickGap={16} />
             <YAxis {...ax} axisLine={false} tickFormatter={fmtCompact} width={52} />
             <Tooltip content={<ChartTooltip />} cursor={{ stroke: pal.axis, strokeWidth: 1 }} />
             {keys.map((k) =>
               type === 'line' ? (
-                <Line key={k} dataKey={k} name={nameOf(k)} stroke={colors[k]} strokeWidth={2} dot={rows.length <= 24 ? { r: 3, strokeWidth: 0, fill: colors[k] } : false} activeDot={{ r: 5, stroke: pal.surface, strokeWidth: 2 }} connectNulls isAnimationActive={false} />
+                <Line key={k} dataKey={k} name={nameOf(k)} stroke={colors[k]} strokeWidth={2} dot={rows.length <= 24 ? { r: 3, strokeWidth: 0, fill: colors[k] } : false} activeDot={{ r: 5, stroke: pal.surface, strokeWidth: 2 }} connectNulls isAnimationActive={anim} />
               ) : (
-                <Area key={k} dataKey={k} name={nameOf(k)} stroke={colors[k]} fill={colors[k]} fillOpacity={0.15} strokeWidth={2} stackId={keys.length > 1 ? 's' : undefined} isAnimationActive={false} />
+                <Area key={k} dataKey={k} name={nameOf(k)} stroke={colors[k]} fill={`url(#ga-${uid}-${keys.indexOf(k)})`} fillOpacity={1} strokeWidth={2} stackId={keys.length > 1 ? 's' : undefined} isAnimationActive={anim} />
               ),
             )}
           </Chart>
@@ -116,6 +129,14 @@ export function SeriesChart({ rows, keys, type = 'bar', colors, height = 280, on
       {legend}
       <ResponsiveContainer width="100%" height={h}>
         <BarChart data={rows} layout={horizontal ? 'vertical' : 'horizontal'} margin={{ top: 8, right: 16, bottom: many && !horizontal ? 24 : 4, left: 0 }} barCategoryGap="22%" barGap={2}>
+          <defs>
+            {keys.map((k, i) => (
+              <linearGradient key={k} id={`gb-${uid}-${i}`} x1={horizontal ? '1' : '0'} x2="0" y1="0" y2={horizontal ? '0' : '1'}>
+                <stop offset="0" stopColor={colors[k]} stopOpacity={1} />
+                <stop offset="1" stopColor={colors[k]} stopOpacity={stacked ? 0.85 : 0.55} />
+              </linearGradient>
+            ))}
+          </defs>
           <CartesianGrid stroke={pal.grid} vertical={horizontal} horizontal={!horizontal} />
           {horizontal ? (
             <>
@@ -134,7 +155,7 @@ export function SeriesChart({ rows, keys, type = 'bar', colors, height = 280, on
               key={k}
               dataKey={k}
               name={nameOf(k)}
-              fill={colors[k]}
+              fill={`url(#gb-${uid}-${keys.indexOf(k)})`}
               stackId={stacked ? 's' : undefined}
               radius={radius(k)}
               maxBarSize={46}
@@ -142,7 +163,7 @@ export function SeriesChart({ rows, keys, type = 'bar', colors, height = 280, on
               strokeWidth={stacked ? 1 : 0}
               onClick={click}
               style={onSelect ? { cursor: 'pointer' } : undefined}
-              isAnimationActive={false}
+              isAnimationActive={anim}
             />
           ))}
         </BarChart>
@@ -172,12 +193,12 @@ export function ParetoChart({ rows, onSelect, height = 340 }) {
           <YAxis {...ax} axisLine={false} domain={[0, 100]} ticks={[0, 20, 40, 60, 80, 100]} tickFormatter={(v) => `${v}%`} width={44} />
           <Tooltip content={<ChartTooltip pct hint={onSelect ? 'Click a bar to filter' : null} />} cursor={{ fill: pal.grid, opacity: 0.5 }} />
           <ReferenceLine y={80} stroke={pal.ink2} strokeDasharray="4 4" label={{ value: '80%', position: 'insideTopRight', fill: pal.ink2, fontSize: 11 }} />
-          <Bar dataKey="share" name="Share of total" radius={[4, 4, 0, 0]} maxBarSize={44} onClick={onSelect ? (d) => onSelect(d?.payload?.x ?? d?.x) : undefined} style={onSelect ? { cursor: 'pointer' } : undefined} isAnimationActive={false}>
+          <Bar dataKey="share" name="Share of total" radius={[4, 4, 0, 0]} maxBarSize={44} onClick={onSelect ? (d) => onSelect(d?.payload?.x ?? d?.x) : undefined} style={onSelect ? { cursor: 'pointer' } : undefined} isAnimationActive={anim}>
             {rows.map((r) => (
               <Cell key={r.x} fill={r.vital ? pal.series[0] : pal.soft} />
             ))}
           </Bar>
-          <Line dataKey="cumulative" name="Cumulative" stroke={pal.series[1]} strokeWidth={2} dot={{ r: 3, fill: pal.series[1], strokeWidth: 0 }} isAnimationActive={false} />
+          <Line dataKey="cumulative" name="Cumulative" stroke={pal.series[1]} strokeWidth={2} dot={{ r: 3, fill: pal.series[1], strokeWidth: 0 }} isAnimationActive={anim} />
         </ComposedChart>
       </ResponsiveContainer>
     </>
@@ -217,8 +238,8 @@ export function AnomalyChart({ rows, valueLabel, height = 320 }) {
           <XAxis dataKey="x" {...ax} minTickGap={20} />
           <YAxis {...ax} axisLine={false} tickFormatter={fmtCompact} width={52} />
           <Tooltip content={<ChartTooltip />} cursor={{ stroke: pal.axis }} />
-          <Line dataKey="baseline" name="Expected" stroke={pal.ink2} strokeDasharray="5 4" strokeWidth={1.5} dot={false} isAnimationActive={false} />
-          <Line dataKey="value" name={valueLabel || 'Value'} stroke={pal.series[0]} strokeWidth={2} dot={dot} activeDot={{ r: 5 }} isAnimationActive={false} />
+          <Line dataKey="baseline" name="Expected" stroke={pal.ink2} strokeDasharray="5 4" strokeWidth={1.5} dot={false} isAnimationActive={anim} />
+          <Line dataKey="value" name={valueLabel || 'Value'} stroke={pal.series[0]} strokeWidth={2} dot={dot} activeDot={{ r: 5 }} isAnimationActive={anim} />
         </ComposedChart>
       </ResponsiveContainer>
     </>

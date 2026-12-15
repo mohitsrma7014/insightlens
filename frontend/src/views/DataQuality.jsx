@@ -3,6 +3,7 @@ import { useApp } from '../lib/context'
 import { useAnalysis } from '../lib/useAnalysis'
 import { fmt } from '../lib/format'
 import { Card, Empty, ErrorBox, Icon, Loading } from '../components/ui'
+import { useCountUp } from '../lib/motion'
 
 const SEV = {
   high: { cls: 'critical', label: 'High' },
@@ -53,6 +54,22 @@ export function QualityBanner({ onOpen }) {
   )
 }
 
+function Gauge({ value, cls }) {
+  const shown = useCountUp(value)
+  const r = 27
+  const c = 2 * Math.PI * r
+  const color = cls === 'good' ? 'var(--good)' : cls === 'warn' ? 'var(--serious)' : 'var(--critical)'
+  return (
+    <div className="gauge" aria-label={`Quality score ${value.toFixed(1)}%`}>
+      <svg width="64" height="64" viewBox="0 0 64 64">
+        <circle cx="32" cy="32" r={r} fill="none" stroke="var(--surface-3)" strokeWidth="6" />
+        <circle className="arc" cx="32" cy="32" r={r} fill="none" stroke={color} strokeWidth="6" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - shown / 100)} style={{ filter: `drop-shadow(0 0 6px ${color})` }} />
+      </svg>
+      <div className="gv">{shown.toFixed(0)}%</div>
+    </div>
+  )
+}
+
 export default function DataQuality() {
   const { dataset, setCleaning, busy } = useApp()
   const { data, loading, error } = useQuality()
@@ -71,9 +88,12 @@ export default function DataQuality() {
   return (
     <div style={{ opacity: loading || busy ? 0.6 : 1, transition: 'opacity .2s', pointerEvents: busy ? 'none' : undefined }}>
       <div className="stat-row">
-        <div className="stat">
-          <div className="l">Data quality score</div>
-          <div className="v"><span className={`badge ${scoreCls}`} style={{ fontSize: 18, padding: '2px 10px' }}>{data.score.toFixed(1)}%</span></div>
+        <div className="stat gauge-stat">
+          <Gauge value={data.score} cls={scoreCls} />
+          <div>
+            <div className="l">Data quality score</div>
+            <div className="v"><span className={`badge ${scoreCls}`}>{scoreCls === 'good' ? 'Good' : scoreCls === 'warn' ? 'Needs attention' : 'Poor'}</span></div>
+          </div>
         </div>
         <div className="stat">
           <div className="l">Issues found</div>

@@ -8,7 +8,7 @@ from rest_framework.decorators import api_view, parser_classes
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 
-from . import analytics, cleaning, store
+from . import analytics, cleaning, smart, store
 from .models import Dataset
 
 ALLOWED_EXT = (".xlsx", ".xlsm", ".xls", ".csv")
@@ -113,7 +113,7 @@ def dataset_detail(request, pk):
     return Response(serialize(ds, with_profile=True))
 
 
-ANALYSES = {"quality", "overview", "chart", "trend", "pareto", "drivers", "anomalies", "rows", "kpis", "export"}
+ANALYSES = {"quality", "summary", "matrix", "overview", "chart", "trend", "pareto", "drivers", "anomalies", "rows", "kpis", "export"}
 
 
 @api_view(["POST"])
@@ -143,7 +143,15 @@ def analyze(request, pk, kind):
                     values.append(analytics.total_metric(df, m))
                 except Exception:
                     values.append(None)
-            return Response({"values": analytics.to_py(values), "filtered_rows": len(df)})
+            sparks = smart.sparklines(df, ds.column_types, items) if body.get("sparklines") else None
+            return Response({"values": analytics.to_py(values), "sparks": sparks, "filtered_rows": len(df)})
+        if kind == "summary":
+            result = smart.summary(df, ds.column_types)
+            result["filtered_rows"] = len(df)
+            return Response(result)
+        if kind == "matrix":
+            return Response(smart.matrix(df, ds.column_types, body["x"], body["y"], target=body.get("target"),
+                                         metric=body.get("metric")))
         if kind == "overview":
             result = analytics.overview(df, len(full), types)
         elif kind == "chart":

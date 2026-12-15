@@ -5,6 +5,9 @@ import { fmt, metricLabel, periodRange } from '../lib/format'
 import { seriesColors } from '../lib/palette'
 import { Card, Empty, ErrorBox, Field, Icon, Loading, MetricPicker, Modal, Select } from '../components/ui'
 import { ChartTable, SeriesChart } from '../components/charts'
+import SmartInsights, { useSummary } from '../components/Smart'
+import FactorMap from '../components/FactorMap'
+import { useCountUp, useTilt } from '../lib/motion'
 
 const AVG_WORDS = ['temp', 'rate', '%', 'pct', 'percent', 'ratio', 'score', 'price', 'avg', 'average', 'age', 'speed', 'pressure', 'humidity', 'efficiency', 'yield', 'oee', 'level', 'index', 'rating']
 const defaultAgg = (c) => (AVG_WORDS.some((w) => c.toLowerCase().includes(w)) ? 'mean' : 'sum')
@@ -36,22 +39,62 @@ export function defaultLayout(cols) {
   return items
 }
 
+function Sparkline({ values, color, id }) {
+  if (!values || values.length < 3) return <div className="spark" />
+  const w = 160
+  const h = 34
+  const min = Math.min(...values)
+  const max = Math.max(...values)
+  const span = max - min || 1
+  const pts = values.map((v, i) => [(i / (values.length - 1)) * w, h - 3 - ((v - min) / span) * (h - 6)])
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')
+  return (
+    <svg className="spark" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stopColor={color} stopOpacity=".35" />
+          <stop offset="1" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={`${line} L${w},${h} L0,${h} Z`} fill={`url(#${id})`} />
+      <path d={line} fill="none" stroke={color} strokeWidth="1.8" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+      <circle cx={pts[pts.length - 1][0]} cy={pts[pts.length - 1][1]} r="2.6" fill={color} />
+    </svg>
+  )
+}
+
+function KpiCard({ k, value, spark, onRemove }) {
+  const { dataset, filters, pal } = useApp()
+  const shown = useCountUp(value ?? null)
+  const tilt = useTilt(9)
+  const last = spark?.[spark.length - 1]
+  const prev = spark?.[spark.length - 2]
+  const delta = spark && prev ? ((last - prev) / Math.abs(prev)) * 100 : null
+  return (
+    <div className="tilt-host">
+      <div className="card kpi" {...tilt}>
+        <span className="glare" />
+        <div className="label" title={k.label || metricLabel(k)}>{k.label || (k.agg === 'count' ? 'Rows' : metricLabel(k))}</div>
+        <div className="value">{value == null ? '…' : fmt(shown)}</div>
+        <div className="sub">
+          {k.agg === 'count' && filters.length ? `of ${dataset.rows.toLocaleString()} total` : delta != null && isFinite(delta) ? `${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta).toFixed(1)}% vs previous period` : ' '}
+        </div>
+        <Sparkline values={spark} color={pal.series[0]} id={`sp-${k.id}`} />
+        <button className="btn ghost icon x" onClick={() => onRemove(k.id)} aria-label="Remove KPI">
+          <Icon name="x" size={14} />
+        </button>
+      </div>
+    </div>
+  )
+}
+
 function KpiRow({ items, onRemove, onAdd }) {
   const { dataset, filters } = useApp()
-  const { data } = useAnalysis(dataset.id, 'kpis', { items: items.map((k) => ({ column: k.column, agg: k.agg })), filters })
+  const { data } = useAnalysis(dataset.id, 'kpis', { items: items.map((k) => ({ column: k.column, agg: k.agg })), filters, sparklines: true })
   return (
     <div className="kpi-row">
       {items.map((k, i) => (
-        <div className="card kpi" key={k.id}>
-          <div className="label" title={k.label || metricLabel(k)}>{k.label || (k.agg === 'count' ? 'Rows' : metricLabel(k))}</div>
-          <div className="value">{data ? fmt(data.values[i]) : '…'}</div>
-          <div className="sub">
-            {k.agg === 'count' && filters.length ? `of ${dataset.rows.toLocaleString()} total` : k.agg === 'count' ? 'all rows' : ' '}
-          </div>
-          <button className="btn ghost icon x" onClick={() => onRemove(k.id)} aria-label="Remove KPI">
-            <Icon name="x" size={14} />
-          </button>
-        </div>
+        <KpiCard key={k.id} k={k} value={data?.values?.[i]} spark={data?.sparks?.[i]} onRemove={onRemove} />
       ))}
       <div className="card kpi add" onClick={onAdd} role="button" tabIndex={0}>
         <span><Icon name="plus" /> Add KPI</span>
@@ -203,6 +246,7 @@ export default function Overview() {
   const charts = layout.filter((i) => i.kind === 'chart')
   const [editing, setEditing] = useState(null) // chart item | 'new'
   const [addingKpi, setAddingKpi] = useState(false)
+  const { data: summary, loading: summaryLoading } = useSummary()
 
   const save = (next) => saveLayout(next)
   const replace = (item) => save(layout.some((i) => i.id === item.id) ? layout.map((i) => (i.id === item.id ? item : i)) : [...layout, item])
@@ -219,7 +263,18 @@ export default function Overview() {
   return (
     <>
       <KpiRow items={kpis} onRemove={remove} onAdd={() => setAddingKpi(true)} />
-      <Highlights />
+      <SmartInsights summary={summary} loading={summaryLoading} />
+      {summary?.target && summary.top_factors?.length === 2 && (
+        <div style={{ marginBottom: 18, animation: 'fadeUp .6s var(--ease) .15s both' }}>
+          <FactorMap
+            target={summary.target}
+            defaultX={summary.top_factors[0]}
+            defaultY={summary.top_factors[1]}
+            title="Problem hot-spots in 3D"
+          />
+        </div>
+      )}
+      {!summary?.insights?.length && !summaryLoading && <Highlights />}
       <div className="section-title">
         Charts
         <span className="muted small" style={{ fontWeight: 400 }}>Click any bar to drill down · layout is saved per file</span>

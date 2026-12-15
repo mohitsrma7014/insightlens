@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import HeroScene from './components/HeroScene'
 import { api, errMsg } from './lib/api'
 import { AppCtx, columnsByType, useApp } from './lib/context'
 import { getPalette } from './lib/palette'
@@ -43,7 +44,7 @@ const store = {
 }
 
 export default function App() {
-  const [theme, setTheme] = useState(() => store.get('il-theme', 'light'))
+  const [theme, setTheme] = useState(() => store.get('il-theme', 'dark'))
   const [datasets, setDatasets] = useState([])
   const [activeId, setActiveId] = useState(null)
   const [dataset, setDataset] = useState(null)
@@ -151,6 +152,7 @@ export default function App() {
         api.update(dataset.id, { layout }).catch((e) => notify(errMsg(e)))
       },
       busy,
+      goTab: setTab,
       setCleaning: async (cleaning, msg) => {
         setBusy(true)
         const ds = await update({ cleaning })
@@ -186,14 +188,17 @@ export default function App() {
               <div className="content"><Loading height={400} /></div>
             ) : (
               !loadError && (
-                <div className="empty hero">
-                  <h2>Find out what’s driving your numbers</h2>
-                  <p>Upload any Excel or CSV file. InsightLens detects the columns, builds a dashboard, and points out likely root causes.</p>
-                  <div style={{ marginTop: 22 }}><UploadZone onFile={upload} uploading={uploading} progress={progress} large /></div>
-                  <div className="steps">
-                    <div><b>1. Upload</b>Any sheet layout. Title rows above the header are handled.</div>
-                    <div><b>2. Explore</b>Filter, drill down by clicking bars, and build your own charts.</div>
-                    <div><b>3. Find causes</b>Root cause, Pareto 80/20 and anomaly tabs explain the “why”.</div>
+                <div className="hero-wrap">
+                  <HeroScene theme={theme} />
+                  <div className="empty hero">
+                    <h2>Find out <span>what’s driving</span> your numbers</h2>
+                    <p>Upload any Excel or CSV file. InsightLens checks the data quality, builds a dashboard, and finds the likely root causes for you.</p>
+                    <div style={{ marginTop: 22 }}><UploadZone onFile={upload} uploading={uploading} progress={progress} large /></div>
+                    <div className="steps">
+                      <div><b>1. Upload</b>Any sheet layout. Title rows above the header are handled.</div>
+                      <div><b>2. Clean</b>Missing, invalid and duplicate data is flagged with one-click fixes.</div>
+                      <div><b>3. Find causes</b>Smart insights, a 3D hot-spot map, Pareto and anomaly detection.</div>
+                    </div>
                   </div>
                 </div>
               )
@@ -220,8 +225,14 @@ export default function App() {
 
 function Tabs({ tab, setTab }) {
   const { data: q } = useQuality()
+  const nav = useRef(null)
+  const [ink, setInk] = useState({ left: 0, width: 0 })
+  useLayoutEffect(() => {
+    const el = nav.current?.querySelector('.tab.active')
+    if (el) setInk({ left: el.offsetLeft + 8, width: el.offsetWidth - 16 })
+  }, [tab, q])
   return (
-    <nav className="tabs" role="tablist">
+    <nav className="tabs" role="tablist" ref={nav}>
       {TABS.map((t) => (
         <button key={t.id} role="tab" aria-selected={tab === t.id} className={`tab ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)}>
           {t.label}
@@ -230,6 +241,7 @@ function Tabs({ tab, setTab }) {
           )}
         </button>
       ))}
+      <span className="tab-ink" style={{ left: ink.left, width: ink.width }} />
     </nav>
   )
 }
