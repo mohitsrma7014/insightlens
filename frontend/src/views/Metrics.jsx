@@ -142,6 +142,10 @@ function Editor({ kind, initial, onSave, onClose }) {
             <Field label="Which direction is good?">
               <Seg value={item.better || 'lower'} onChange={(better) => setItem({ ...item, better })} options={[{ value: 'lower', label: 'Lower is better' }, { value: 'higher', label: 'Higher is better' }]} />
             </Field>
+            <Field label={`Target (optional) — ${item.better === 'higher' ? 'at least' : 'at most'}`}>
+              <input className="input" type="number" step="any" value={item.target ?? ''} onChange={(e) => setItem({ ...item, target: e.target.value === '' ? null : Number(e.target.value) })} placeholder={item.format === 'percent' ? 'e.g. 2 (= 2%)' : 'e.g. 1000'} />
+            </Field>
+            <div className="muted small" style={{ alignSelf: 'end' }}>With a target, KPI cards show on/off target, charts draw a target line and tables flag cells that miss it.</div>
           </>
         )}
         <div className="full examples">
@@ -205,6 +209,7 @@ function Section({ kind, items, onEdit, onDelete, onToggle, onNew, extra }) {
                       <span style={{ marginLeft: 6 }}>
                         {it.format === 'percent' && <span className="badge neutral">%</span>}{' '}
                         <span className={`badge ${it.better === 'higher' ? 'good' : 'warn'}`}>{it.better === 'higher' ? '↑ higher is better' : '↓ lower is better'}</span>
+                        {it.target != null && it.target !== '' && <span className="badge neutral" style={{ marginLeft: 4 }}>🎯 target {it.better === 'higher' ? '≥' : '≤'} {fmtM(Number(it.target), it.format)}</span>}
                       </span>
                     )}
                     {kind === 'rule' && dataset.rule_counts?.[it.name] != null && it.enabled !== false && (

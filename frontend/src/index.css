@@ -407,3 +407,44 @@ textarea.formula { height: auto; padding: 9px 10px; font-family: "Cascadia Code"
 .pick { border: 1px solid var(--border-strong); background: var(--surface-2); border-radius: 16px; padding: 4px 10px; font-size: 12px; cursor: pointer; transition: all .15s; }
 .pick:hover { border-color: var(--accent); background: var(--accent-soft); }
 .lbanner { display: flex; align-items: center; gap: 10px; padding: 9px 26px; background: var(--accent-soft); border-bottom: 1px solid var(--border); font-size: 13px; animation: slideDown .4s var(--ease); }
+
+/* ---------- Tables, reports, views, targets ---------- */
+.t.pivot td.pk { font-weight: 600; }
+.t.pivot th.grp { text-align: center; color: var(--ink); border-bottom: 1px solid var(--border); }
+.t.pivot td.tot, .t.pivot th.tot { font-weight: 700; border-left: 1px solid var(--border); }
+.t.pivot tfoot td { position: sticky; bottom: 0; background: var(--surface-solid); font-weight: 750; border-top: 2px solid var(--border-strong); padding: 9px 11px; }
+.t.pivot td.off { box-shadow: inset 3px 0 0 var(--critical); }
+.t.pivot .tgt { font-size: 10px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--critical); }
+.value-row { display: flex; gap: 10px; align-items: flex-end; margin-bottom: 8px; }
+.value-row .field { flex: 1; }
+.check { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; cursor: pointer; }
+.report-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+.sections { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; counter-reset: sec; }
+.sec { display: flex; gap: 12px; align-items: flex-start; padding: 11px 12px; border: 1px solid var(--border); background: var(--surface-2); border-radius: 11px; animation: fadeUp .4s var(--ease) both; }
+.sec-ico { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-weight: 700; flex-shrink: 0; }
+.sec-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.sec-body .select { max-width: 460px; }
+.sec-title { font-weight: 650; }
+.sec-actions { display: flex; gap: 2px; }
+.sec-actions .btn:first-child svg { transform: rotate(90deg); }
+.sec-actions .btn:nth-child(2) svg { transform: rotate(90deg); }
+.dl { display: flex; flex-direction: column; gap: 10px; }
+.btn.big { height: 44px; justify-content: center; font-size: 14px; }
+.btn.alt { background: linear-gradient(135deg, #00a888, #257de0); }
+.card.mt { margin-top: 18px; }
+.saved-list { display: flex; flex-direction: column; gap: 4px; }
+.saved { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; }
+.saved.on { background: var(--accent-soft); }
+.menu-wrap { position: relative; }
+.menu { position: absolute; z-index: 40; top: calc(100% + 6px); right: 0; width: 280px; background: var(--surface-solid); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: 0 18px 50px rgba(0,0,0,.35); padding: 6px; animation: pop .2s var(--ease); }
+.menu > button, .view-item > button:first-child { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; text-align: left; border: 0; background: transparent; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+.menu > button:hover, .view-item > button:first-child:hover { background: var(--accent-soft); }
+.menu span { font-size: 11.5px; color: var(--ink-2); }
+.view-item { display: flex; align-items: center; gap: 4px; }
+.view-item > button:first-child span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 230px; }
+.view-save { display: flex; gap: 6px; padding: 8px 6px 4px; border-top: 1px solid var(--border); margin-top: 4px; }
+.view-save .input { flex: 1; height: 28px; font-size: 12.5px; }
+.kpi-target { font-size: 11.5px; font-weight: 700; margin-top: 3px; }
+.kpi-target span { font-weight: 500; color: var(--ink-2); }
+.kpi-target.ok { color: var(--good); }
+.kpi-target.bad { color: var(--critical); }

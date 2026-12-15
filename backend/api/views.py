@@ -9,7 +9,7 @@ from rest_framework.decorators import api_view, parser_classes
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 
-from . import analytics, cleaning, smart, store, suggest
+from . import analytics, cleaning, reports, smart, store, suggest
 from .formula import Formula, FormulaError, infer_type
 from .models import Dataset
 
@@ -33,6 +33,9 @@ def serialize(ds, with_profile=False):
         "rules": ds.rules or [],
         "data_version": ds.data_version,
         "layout": ds.layout,
+        "tables": ds.tables or [],
+        "reports": ds.reports or [],
+        "saved_views": ds.saved_views or [],
         "created_at": ds.created_at.isoformat(),
         "updated_at": ds.updated_at.isoformat(),
     }
@@ -98,7 +101,7 @@ def _clean_logic(items, kind):
             continue
         if kind != "rule" and not str(it.get("name") or "").strip():
             continue
-        clean = {k: it[k] for k in ("id", "name", "formula", "format", "better", "enabled", "type", "description") if k in it}
+        clean = {k: it[k] for k in ("id", "name", "formula", "format", "better", "enabled", "type", "description", "target") if k in it}
         clean["name"] = str(clean.get("name") or clean["formula"])[:120]
         out.append(clean)
     return out
@@ -117,8 +120,9 @@ def dataset_detail(request, pk):
         data_changed = False
         if "name" in body:
             ds.name = str(body["name"])[:255] or ds.name
-        if "layout" in body and isinstance(body["layout"], list):
-            ds.layout = body["layout"]  # layout only: no data reload needed
+        for field in ("layout", "tables", "reports", "saved_views"):  # presentation only: no data reload
+            if field in body and isinstance(body[field], list):
+                setattr(ds, field, body[field])
         if "column_types" in body and isinstance(body["column_types"], dict):
             types = dict(ds.column_types)
             for col, t in body["column_types"].items():
@@ -174,7 +178,7 @@ def _resolve(metric, measures):
     return metric or {"agg": "count"}
 
 
-ANALYSES = {"quality", "summary", "matrix", "overview", "chart", "trend", "pareto", "drivers", "anomalies", "rows",
+ANALYSES = {"pivot", "quality", "summary", "matrix", "overview", "chart", "trend", "pareto", "drivers", "anomalies", "rows",
             "kpis", "export", "formula_check", "suggest"}
 NO_CACHE = {"export", "formula_check"}
 
@@ -261,6 +265,11 @@ def _run(ds, kind, body):
             target = _resolve(target, measures)
         return _strip(smart.matrix(df, types, body["x"], body["y"], target=target, metric=metric))
 
+    if kind == "pivot":
+        vals = [_resolve(v, measures) for v in body.get("values") or [{"agg": "count"}]]
+        return analytics.pivot(df, types, body.get("rows") or [], body.get("columns"), vals,
+                               limit=int(body.get("limit") or 200), sort=body.get("sort"),
+                               totals=body.get("totals", True))
     if kind == "overview":
         result = analytics.overview(df, len(full), types)
     elif kind == "chart":
@@ -354,3 +363,30 @@ def _formula_check(ds, p, body):
                                 "total": float(values.sum()) if str(values.dtype).startswith(("int", "float")) else None})
     except Exception as exc:
         return {"ok": False, "error": f"Could not calculate: {exc}"}
+
+
+@api_view(["POST"])
+def report(request, pk, fmt):
+    """Download a report as PDF or Excel. Body: {"report": {...spec...}, "filters": [...]}."""
+    if fmt not in ("pdf", "xlsx"):
+        return error("Format must be pdf or xlsx", status.HTTP_404_NOT_FOUND)
+    ds = get_object_or_404(Dataset, pk=pk)
+    body = request.data or {}
+    spec = body.get("report") or {}
+    try:
+        p = store.prepared(ds)
+        measures = _measure_map(ds, p.df.columns)
+        content = reports.build(ds, p, spec, body.get("filters") or [], measures,
+                                lambda m: _resolve(m, measures) if m else {"agg": "count"},
+                                deps=lambda cols: _dependencies(ds, cols))
+        buf = reports.to_pdf(content) if fmt == "pdf" else reports.to_xlsx(content)
+    except Exception as exc:
+        traceback.print_exc()
+        return error(f"Could not build the report: {exc}")
+    title = (spec.get("title") or ds.name).replace("%", " pct").replace("×", "x").replace("—", "-").replace("–", "-")
+    safe = re.sub(r"\s+", " ", re.sub(r"[^A-Za-z0-9 _.()-]", " ", title)).strip() or "report"
+    ctype = "application/pdf" if fmt == "pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    resp = HttpResponse(buf.getvalue(), content_type=ctype)
+    resp["Content-Disposition"] = f'attachment; filename="{safe[:80]}.{fmt}"'
+    resp["Access-Control-Expose-Headers"] = "Content-Disposition"
+    return resp

@@ -82,7 +82,7 @@ export default function Trends() {
             {table ? (
               <ChartTable rows={rows} keys={keys} xLabel="Period" valueLabel={data.metric_label} format={data.metric_format} />
             ) : (
-              <TrendChart rows={rows} keys={keys} colors={colors} split={split} label={data.metric_label} format={data.metric_format} />
+              <TrendChart rows={rows} keys={keys} colors={colors} split={split} label={data.metric_label} format={data.metric_format} target={(() => { const m = metric.measure && (dataset.measures || []).find((x) => x.name === metric.measure); return m && m.target != null && m.target !== '' ? Number(m.target) : null })()} />
             )}
           </div>
         )}
@@ -91,8 +91,8 @@ export default function Trends() {
   )
 }
 
-function TrendChart({ rows, keys, colors, split, label, format }) {
-  if (split) return <SeriesChart rows={rows} keys={keys} type="line" colors={colors} height={360} format={format} />
+function TrendChart({ rows, keys, colors, split, label, format, target }) {
+  if (split) return <SeriesChart rows={rows} keys={keys} type="line" colors={colors} height={360} format={format} target={target} />
   // Total + moving average: rename keys for a clear legend
   const mapped = rows.map((r) => ({ x: r.x, [label]: r.value, 'Moving average': r.moving_avg }))
   return (
@@ -103,6 +103,7 @@ function TrendChart({ rows, keys, colors, split, label, format }) {
       colors={{ [label]: colors.value, 'Moving average': colors.moving_avg }}
       height={360}
       format={format}
+      target={target}
     />
   )
 }

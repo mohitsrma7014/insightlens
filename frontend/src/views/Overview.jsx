@@ -75,6 +75,11 @@ function measureLayout(cols, measures, top) {
   return items
 }
 
+function targetOf(dataset, metric) {
+  const m = metric?.measure ? (dataset.measures || []).find((x) => x.name === metric.measure) : null
+  return m && m.target !== null && m.target !== undefined && m.target !== '' ? Number(m.target) : null
+}
+
 function Sparkline({ values, color, id }) {
   if (!values || values.length < 3) return <div className="spark" />
   const w = 160
@@ -101,6 +106,9 @@ function Sparkline({ values, color, id }) {
 
 function KpiCard({ k, value, spark, format, onRemove }) {
   const { dataset, filters, pal } = useApp()
+  const mdef = k.measure ? (dataset.measures || []).find((m) => m.name === k.measure) : null
+  const target = mdef && mdef.target !== null && mdef.target !== undefined && mdef.target !== '' ? Number(mdef.target) : null
+  const onTarget = target == null || value == null ? null : mdef.better === 'higher' ? value >= target : value <= target
   const shown = useCountUp(value ?? null)
   const tilt = useTilt(9)
   const last = spark?.[spark.length - 1]
@@ -116,7 +124,12 @@ function KpiCard({ k, value, spark, format, onRemove }) {
         <div className="sub">
           {!k.measure && k.agg === 'count' && filters.length ? `of ${dataset.rows.toLocaleString()} total` : deltaTxt || ' '}
         </div>
-        <Sparkline values={spark} color={pal.series[0]} id={`sp-${k.id}`} />
+        {target != null && (
+          <div className={`kpi-target ${onTarget ? 'ok' : 'bad'}`}>
+            {onTarget ? '✓ On target' : '✗ Off target'} <span>· target {mdef.better === 'higher' ? '≥' : '≤'} {fmtM(target, format)}</span>
+          </div>
+        )}
+        <Sparkline values={spark} color={target != null && !onTarget ? pal.critical : pal.series[0]} id={`sp-${k.id}`} />
         <button className="btn ghost icon x" onClick={() => onRemove(k.id)} aria-label="Remove KPI">
           <Icon name="x" size={14} />
         </button>
@@ -287,7 +300,7 @@ function ChartCard({ item, onEdit, onRemove, onMove, onDuplicate }) {
             {showTable ? (
               <ChartTable rows={data.rows} keys={data.keys} xLabel={item.x} valueLabel={data.metric_label} format={data.metric_format} />
             ) : (
-              <SeriesChart rows={data.rows} keys={data.keys} type={type} colors={colors} onSelect={onSelect} valueLabel={data.metric_label} format={data.metric_format} height={item.size >= 12 ? 300 : 260} />
+              <SeriesChart rows={data.rows} keys={data.keys} type={type} colors={colors} onSelect={onSelect} valueLabel={data.metric_label} format={data.metric_format} height={item.size >= 12 ? 300 : 260} target={targetOf(dataset, item.metric)} />
             )}
           </div>
         )}

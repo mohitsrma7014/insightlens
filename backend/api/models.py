@@ -18,6 +18,10 @@ class Dataset(models.Model):
     rules = models.JSONField(default=list, blank=True)
     # Bumped on every change that affects data or results (not on layout changes) — used as cache key
     data_version = models.IntegerField(default=1)
+    # Saved pivot tables, report definitions and named filter views (no effect on data)
+    tables = models.JSONField(default=list, blank=True)
+    reports = models.JSONField(default=list, blank=True)
+    saved_views = models.JSONField(default=list, blank=True)
     # Saved custom charts / dashboard layout for this dataset
     layout = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

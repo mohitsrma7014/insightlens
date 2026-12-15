@@ -20,8 +20,25 @@ export const api = {
   update: (id, body) => http.patch(`/datasets/${id}/`, body).then((r) => r.data),
   remove: (id) => http.delete(`/datasets/${id}/`),
   analyze: (id, kind, body) => http.post(`/datasets/${id}/${kind}/`, body).then((r) => r.data),
+  report: async (id, fmt, body) => {
+    const r = await http.post(`/datasets/${id}/report/${fmt}/`, body, { responseType: 'blob', timeout: 300000 })
+    const cd = r.headers['content-disposition'] || ''
+    const m = cd.match(/filename="([^"]+)"/)
+    return { blob: r.data, filename: m ? m[1] : `report.${fmt}` }
+  },
   exportCsv: (id, filters) =>
     http.post(`/datasets/${id}/export/`, { filters }, { responseType: 'blob' }).then((r) => r.data),
+}
+
+export async function blobError(e) {
+  // errors from blob requests arrive as a Blob — read the JSON message out of it
+  try {
+    const txt = await e?.response?.data?.text?.()
+    if (txt) return JSON.parse(txt).error || txt
+  } catch {
+    /* not JSON */
+  }
+  return errMsg(e)
 }
 
 export function errMsg(e) {

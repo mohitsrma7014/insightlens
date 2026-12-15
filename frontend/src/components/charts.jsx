@@ -71,7 +71,7 @@ function axisProps(pal) {
  * Generic chart for the custom builder and simple breakdowns.
  * rows: [{x, <key>: number, ...}], keys: series keys, colors: {key: color}
  */
-export function SeriesChart({ rows, keys, type = 'bar', colors, height = 280, onSelect, valueLabel, format }) {
+export function SeriesChart({ rows, keys, type = 'bar', colors, height = 280, onSelect, valueLabel, format, target }) {
   const tickFmt = (v) => fmtAxis(v, format)
   const { pal } = useApp()
   const uid = useId().replace(/:/g, '')
@@ -103,6 +103,7 @@ export function SeriesChart({ rows, keys, type = 'bar', colors, height = 280, on
             <XAxis dataKey="x" {...ax} tickFormatter={(v) => trunc(v, 12)} minTickGap={16} />
             <YAxis {...ax} axisLine={false} tickFormatter={tickFmt} width={56} />
             <Tooltip content={<ChartTooltip format={format} />} cursor={{ stroke: pal.axis, strokeWidth: 1 }} />
+            {target != null && <ReferenceLine y={target} stroke={pal.critical} strokeDasharray="5 4" label={{ value: `Target ${fmtM(target, format)}`, position: 'insideTopRight', fill: pal.critical, fontSize: 11 }} />}
             {keys.map((k) =>
               type === 'line' ? (
                 <Line key={k} dataKey={k} name={nameOf(k)} stroke={colors[k]} strokeWidth={2} dot={rows.length <= 24 ? { r: 3, strokeWidth: 0, fill: colors[k] } : false} activeDot={{ r: 5, stroke: pal.surface, strokeWidth: 2 }} connectNulls isAnimationActive={anim} />
@@ -151,6 +152,9 @@ export function SeriesChart({ rows, keys, type = 'bar', colors, height = 280, on
             </>
           )}
           {tt}
+          {target != null && (horizontal
+            ? <ReferenceLine x={target} stroke={pal.critical} strokeDasharray="5 4" label={{ value: `Target ${fmtM(target, format)}`, position: 'insideTopRight', fill: pal.critical, fontSize: 11 }} />
+            : <ReferenceLine y={target} stroke={pal.critical} strokeDasharray="5 4" label={{ value: `Target ${fmtM(target, format)}`, position: 'insideTopRight', fill: pal.critical, fontSize: 11 }} />)}
           {keys.map((k) => (
             <Bar
               key={k}

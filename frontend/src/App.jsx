@@ -16,6 +16,8 @@ import Anomalies from './views/Anomalies'
 import DataView from './views/DataView'
 import DataQuality, { QualityBanner, useQuality } from './views/DataQuality'
 import Metrics from './views/Metrics'
+import Tables from './views/Tables'
+import Reports, { defaultReport, useReportDownload } from './views/Reports'
 
 const TABS = [
   { id: 'overview', label: 'Overview', View: Overview },
@@ -25,6 +27,8 @@ const TABS = [
   { id: 'pareto', label: 'Pareto 80/20', View: Pareto },
   { id: 'trends', label: 'Trends', View: Trends },
   { id: 'anomalies', label: 'Anomalies', View: Anomalies },
+  { id: 'tables', label: 'Tables', View: Tables },
+  { id: 'reports', label: 'Reports', View: Reports },
   { id: 'data', label: 'Data & columns', View: DataView },
 ]
 
@@ -154,6 +158,11 @@ export default function App() {
         setDataset((d) => ({ ...d, layout }))
         api.update(dataset.id, { layout }).catch((e) => notify(errMsg(e)))
       },
+      notify,
+      // tables / reports / saved views don't change data: save optimistically, no reload
+      saveTables: (tables, msg) => savePresentation('tables', tables, msg),
+      saveReports: (reports, msg) => savePresentation('reports', reports, msg),
+      saveViews: (saved_views, msg) => savePresentation('saved_views', saved_views, msg),
       busy,
       goTab: setTab,
       saveLogic: async (body, msg) => {
@@ -177,6 +186,14 @@ export default function App() {
       },
     }
   }, [dataset, filters, theme, update, busy])
+
+  function savePresentation(field, value, msg) {
+    setDataset((d) => ({ ...d, [field]: value }))
+    api
+      .update(dataset.id, { [field]: value })
+      .then(() => msg && notify(msg))
+      .catch((e) => notify(errMsg(e)))
+  }
 
   const exportCsv = async () => {
     try {
@@ -218,11 +235,11 @@ export default function App() {
           </div>
         ) : (
           <AppCtx.Provider value={ctx}>
-            <Header dataset={dataset} onSheet={(sheet) => update({ sheet, layout: [] }, { resetFilters: true })} onExport={exportCsv} theme={theme} setTheme={setTheme} />
+            <Header dataset={dataset} onSheet={(sheet) => update({ sheet, layout: [] }, { resetFilters: true })} onExport={exportCsv} theme={theme} setTheme={setTheme} onReports={() => setTab('reports')} />
             <Tabs tab={tab} setTab={setTab} />
             {tab !== 'quality' && <QualityBanner key={`${dataset.id}-${dataset.data_version}`} onOpen={() => setTab('quality')} />}
             {tab === 'overview' && <LogicBanner onOpen={() => setTab('metrics')} />}
-            {tab !== 'quality' && tab !== 'metrics' && <FilterRow />}
+            {!['quality', 'metrics'].includes(tab) && <FilterRow />}
             <div className="scroll">
               <div className="content">
                 <View key={`${dataset.id}-${dataset.sheet}-${dataset.data_version}-${tab}`} />
@@ -285,7 +302,37 @@ function FilterRow() {
   return <FilterBar filteredRows={filters.length ? data?.filtered_rows : dataset.rows} />
 }
 
-function Header({ dataset, onSheet, onExport, theme, setTheme }) {
+function QuickReport({ onReports }) {
+  const { dataset, cols } = useApp()
+  const [open, setOpen] = useState(false)
+  const { busy, run } = useReportDownload()
+  const ref = useRef(null)
+  useEffect(() => {
+    const close = (e) => ref.current && !ref.current.contains(e.target) && setOpen(false)
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [])
+  const go = (fmt) => {
+    setOpen(false)
+    run(dataset.reports?.[0] || defaultReport(dataset, cols), fmt)
+  }
+  return (
+    <div className="menu-wrap" ref={ref}>
+      <button className="btn primary" onClick={() => setOpen(!open)} disabled={!!busy}>
+        <Icon name="file" size={15} /> {busy ? 'Building…' : 'Report'}
+      </button>
+      {open && (
+        <div className="menu">
+          <button onClick={() => go('pdf')}><b>Download PDF</b><span>{dataset.reports?.[0] ? `“${dataset.reports[0].title}”` : 'Full report of this dashboard'}</span></button>
+          <button onClick={() => go('xlsx')}><b>Download Excel</b><span>Charts, tables and KPIs as sheets</span></button>
+          <button onClick={() => { setOpen(false); onReports() }}><b>Customise report…</b><span>Choose sections, title, filters</span></button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Header({ dataset, onSheet, onExport, theme, setTheme, onReports }) {
   return (
     <header className="topbar">
       <div style={{ minWidth: 0 }}>
@@ -303,6 +350,7 @@ function Header({ dataset, onSheet, onExport, theme, setTheme }) {
         </select>
       )}
       <span className="spacer" />
+      <QuickReport onReports={onReports} />
       <button className="btn" onClick={onExport} title="Download the filtered rows as CSV">
         <Icon name="download" size={15} /> Export CSV
       </button>

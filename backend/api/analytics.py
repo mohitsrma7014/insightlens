@@ -931,3 +931,131 @@ def drivers_measure(df, types, metric, name, direction="high", exclude=None, fmt
     return to_py({"overall": overall, "is_rate": False, "format": fmt, "rows": n, "direction": direction,
                   "target_label": name, "factors": factors[:15], "findings": findings[:20], "combos": combos[:10],
                   "insights": insights, "total_excess": sum(f["impact"] for f in findings) or 1})
+
+
+# ----------------------------------------------------------------------------
+# Pivot tables
+# ----------------------------------------------------------------------------
+def _natural(v):
+    import re as _re
+    return [int(t) if t.isdigit() else t.lower() for t in _re.split(r"(\d+)", str(v))]
+
+
+def _dim_series(df, types, dim):
+    """A row/column dimension: a category column, or a date column grouped by a time grain."""
+    col = dim["column"] if isinstance(dim, dict) else dim
+    if col not in df.columns:
+        raise ValueError(f"Unknown column: {col}")
+    if types.get(col) == "datetime":
+        freq = (dim.get("freq") if isinstance(dim, dict) else None) or "M"
+        if freq == "auto":
+            freq = pick_freq(df[col])
+        p = df[col].dt.to_period(freq)
+        return p.map(lambda x: _period_label(x, freq) if pd.notna(x) else None), col, True
+    if types.get(col) == "numeric":
+        s = df[col]
+        bins = pd.qcut(s, q=min(6, max(2, s.nunique())), duplicates="drop") if s.nunique() > 8 else s
+        return bins.astype(str).where(s.notna(), None), col, True
+    return df[col], col, False
+
+
+def pivot(df, types, rows, columns=None, values=None, limit=200, col_limit=12, sort=None, totals=True):
+    """
+    rows:    list of dims (1-2) — {"column": name, "freq": "M"} for dates
+    columns: optional dim spread across the top
+    values:  list of resolved metrics (measures carry their formula)
+    Totals are recalculated from the rows they cover, so ratio measures (e.g. Rejection %) stay correct.
+    """
+    values = values or [{"agg": "count"}]
+    rows = rows or []
+    if not rows:
+        raise ValueError("Pick at least one row field.")
+    d = df.copy(deep=False)
+    row_keys, row_names, row_sorted = [], [], []
+    for i, dim in enumerate(rows[:2]):
+        s, name, ordered = _dim_series(d, types, dim)
+        k = f"__r{i}"
+        d[k] = s
+        row_keys.append(k)
+        row_names.append(name)
+        row_sorted.append(ordered)
+    col_key = None
+    col_vals = []
+    col_name = None
+    if columns:
+        s, col_name, ordered = _dim_series(d, types, columns)
+        col_key = "__c"
+        d[col_key] = s
+        counts = d[col_key].value_counts()
+        col_vals = sorted(counts.index[:col_limit], key=_natural)
+    d = d[d[row_keys].notna().all(axis=1)]
+
+    labels = [metric_label(v) for v in values]
+    formats = [(v or {}).get("format") for v in values]
+
+    # body
+    frames = []
+    for v in values:
+        if col_key:
+            dd = d[d[col_key].isin(col_vals)]
+            s = aggregate(dd, row_keys + [col_key], v)
+            frames.append(s.unstack(col_key).reindex(columns=col_vals))
+        else:
+            s = aggregate(d, row_keys if len(row_keys) > 1 else row_keys[0], v)
+            frames.append(s.to_frame("__v"))
+    index = frames[0].index
+    for f in frames[1:]:
+        index = index.union(f.index)
+    rows_total = {}
+    if totals:
+        for i, v in enumerate(values):
+            rows_total[i] = aggregate(d, row_keys if len(row_keys) > 1 else row_keys[0], v).reindex(index)
+
+    # sorting: by first value total (desc) unless the rows are dates/ranges
+    first = rows_total.get(0) if totals else (frames[0].sum(axis=1) if col_key else frames[0]["__v"])
+    if sort == "label" or (sort is None and row_sorted[0]):
+        index = sorted(index, key=lambda k: [str(x) for x in (k if isinstance(k, tuple) else (k,))])
+    elif sort == "asc":
+        index = list(first.reindex(index).sort_values(ascending=True, na_position="last").index)
+    else:
+        index = list(first.reindex(index).sort_values(ascending=False, na_position="last").index)
+    truncated = len(index) > limit
+    index = index[:limit]
+
+    out_rows = []
+    for key in index:
+        keys = list(key) if isinstance(key, tuple) else [key]
+        cells = []
+        for i, f in enumerate(frames):
+            if col_key:
+                r = f.reindex([key]).iloc[0] if key in f.index else pd.Series(index=col_vals, dtype=float)
+                cells += [r.get(c) for c in col_vals]
+            else:
+                cells.append(f["__v"].get(key))
+        tot = [rows_total[i].get(key) for i in range(len(values))] if totals and col_key else []
+        out_rows.append({"keys": [str(k) for k in keys], "cells": cells, "total": tot})
+
+    # header
+    headers = []
+    if col_key:
+        for i, lab in enumerate(labels):
+            for c in col_vals:
+                headers.append({"label": str(c), "group": lab, "value_index": i})
+    else:
+        headers = [{"label": lab, "group": None, "value_index": i} for i, lab in enumerate(labels)]
+
+    foot = None
+    if totals:
+        foot = {"cells": [], "total": []}
+        for i, v in enumerate(values):
+            if col_key:
+                ct = aggregate(d[d[col_key].isin(col_vals)], col_key, v).reindex(col_vals)
+                foot["cells"] += [ct.get(c) for c in col_vals]
+                foot["total"].append(total_metric(d, v))
+            else:
+                foot["cells"].append(total_metric(d, v))
+    return to_py({
+        "row_names": row_names, "col_name": col_name, "headers": headers, "value_labels": labels,
+        "formats": formats, "rows": out_rows, "footer": foot, "has_columns": bool(col_key),
+        "truncated": truncated, "total_rows": len(frames[0].index),
+    })

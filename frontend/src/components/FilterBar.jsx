@@ -125,13 +125,21 @@ function Actions({ onApply, onCancel, disabled, extra }) {
 }
 
 export default function FilterBar({ filteredRows }) {
-  const { cols, filters, setFilters, dataset } = useApp()
+  const { cols, filters, setFilters, dataset, saveViews } = useApp()
   const [open, setOpen] = useState(false)
+  const [viewsOpen, setViewsOpen] = useState(false)
+  const [viewName, setViewName] = useState('')
+  const views = dataset.saved_views || []
   const [column, setColumn] = useState(null)
   const ref = useRef(null)
 
   useEffect(() => {
-    const onDoc = (e) => ref.current && !ref.current.contains(e.target) && setOpen(false)
+    const onDoc = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) {
+        setOpen(false)
+        setViewsOpen(false)
+      }
+    }
     document.addEventListener('mousedown', onDoc)
     return () => document.removeEventListener('mousedown', onDoc)
   }, [])
@@ -168,6 +176,29 @@ export default function FilterBar({ filteredRows }) {
         <button className="btn ghost sm" onClick={() => setFilters([])}>Clear all</button>
       )}
       <span className="spacer" />
+      <div className="menu-wrap">
+        <button className="btn sm ghost" onClick={() => { setViewsOpen(!viewsOpen); setOpen(false) }} title="Save and re-use sets of filters">
+          ★ Views{views.length ? ` (${views.length})` : ''}
+        </button>
+        {viewsOpen && (
+          <div className="menu right" style={{ width: 300 }}>
+            {views.map((v) => (
+              <div key={v.id} className="view-item">
+                <button onClick={() => { setFilters(v.filters); setViewsOpen(false) }}>
+                  <b>{v.name}</b>
+                  <span>{v.filters.length ? v.filters.map((f) => `${f.column}: ${describeFilter(f)}`).join(' · ') : 'All data'}</span>
+                </button>
+                <button className="btn ghost icon" aria-label="Delete view" onClick={() => saveViews(views.filter((x) => x.id !== v.id), 'View deleted')}><Icon name="trash" size={13} /></button>
+              </div>
+            ))}
+            {!views.length && <div className="muted small" style={{ padding: '8px 10px' }}>No saved views yet.</div>}
+            <div className="view-save">
+              <input className="input" placeholder={filters.length ? 'Name this view, e.g. Shift C – Shaft' : 'Add filters first'} value={viewName} disabled={!filters.length} onChange={(e) => setViewName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && viewName.trim() && (saveViews([...views, { id: Math.random().toString(36).slice(2, 9), name: viewName.trim(), filters }], 'View saved'), setViewName(''))} />
+              <button className="btn sm primary" disabled={!filters.length || !viewName.trim()} onClick={() => { saveViews([...views, { id: Math.random().toString(36).slice(2, 9), name: viewName.trim(), filters }], 'View saved'); setViewName('') }}>Save</button>
+            </div>
+          </div>
+        )}
+      </div>
       <span className="rowcount">
         {filteredRows != null && dataset ? (
           filters.length ? <><b style={{ color: 'var(--ink)' }}>{filteredRows.toLocaleString()}</b> of {dataset.rows.toLocaleString()} rows</> : <>{dataset.rows.toLocaleString()} rows</>

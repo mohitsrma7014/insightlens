@@ -16,9 +16,13 @@ Upload any Excel/CSV file and get an interactive dashboard that explains **what 
 | **Pareto 80/20** | Finds the "vital few" categories that cause most of the total. |
 | **Trends** | Day/week/month/quarter/year trends with a moving average, change %, peak and low. Compare by any category. |
 | **Anomalies** | Flags unusual spikes and drops against a rolling baseline, and shows which factors changed in that period. |
+| **Tables** | Pivot-table builder: rows (incl. dates by day/week/month), optional columns, several values (measures), true totals for ratios, green/red colouring vs the overall, off-target flags, click a row to filter. Download each table as Excel, PDF or CSV. Quick-create suggestions. |
+| **Reports** | Compose a report from sections — KPIs with targets, smart insights, any dashboard chart, saved tables, root cause, data quality and your own notes — and download it as a **PDF** (print-ready) or **Excel** workbook (summary sheet, one sheet per chart with a native editable Excel chart, one per table with colour scales; optional data sheet). Reports are saved. A **Report** button in the top bar downloads a full report in one click. |
 | **Data & columns** | Column profile (type, missing %, distinct values), fixing wrongly detected types, and a searchable/sortable row table. |
 
 Also included:
+- **Saved views**: save the current filters under a name (★ Views in the filter bar) and re-apply them in one click
+- **Targets** on measures (e.g. Rejection % ≤ 2): KPI cards show on/off target, charts draw a target line, tables flag cells that miss it
 - Modern dark/light design with glass surfaces, animations and 3D effects (respects the OS "reduce motion" setting)
 - Global filters (category / number range / date range / text) that apply to every tab
 - Click any bar to drill down
