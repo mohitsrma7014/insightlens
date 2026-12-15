@@ -15,10 +15,12 @@ import RootCause from './views/RootCause'
 import Anomalies from './views/Anomalies'
 import DataView from './views/DataView'
 import DataQuality, { QualityBanner, useQuality } from './views/DataQuality'
+import Metrics from './views/Metrics'
 
 const TABS = [
   { id: 'overview', label: 'Overview', View: Overview },
   { id: 'quality', label: 'Data quality', View: DataQuality },
+  { id: 'metrics', label: 'Metrics & rules', View: Metrics },
   { id: 'rootcause', label: 'Root cause', View: RootCause },
   { id: 'pareto', label: 'Pareto 80/20', View: Pareto },
   { id: 'trends', label: 'Trends', View: Trends },
@@ -101,10 +103,11 @@ export default function App() {
       setActiveId(ds.id)
       setTab('overview')
       const q = ds.quality
+      const sg = ds.suggestions
       notify(
-        q?.issue_count
-          ? `Loaded ${ds.rows.toLocaleString()} rows · ⚠ ${q.issue_count} data issue${q.issue_count > 1 ? 's' : ''} found — see Data quality`
-          : `Loaded ${ds.rows.toLocaleString()} rows · no data issues found`,
+        `Loaded ${ds.rows.toLocaleString()} rows in ${ds.load_seconds ?? '–'}s` +
+          (q?.issue_count ? ` · ⚠ ${q.issue_count} data issue${q.issue_count > 1 ? 's' : ''}` : ' · no data issues') +
+          (sg?.domain ? ` · ${sg.domain} data detected` : ''),
       )
     } catch (e) {
       notify(errMsg(e))
@@ -153,6 +156,15 @@ export default function App() {
       },
       busy,
       goTab: setTab,
+      saveLogic: async (body, msg) => {
+        setBusy(true)
+        const ds = await update(body)
+        setBusy(false)
+        if (ds) {
+          const errs = (ds.logic_errors || []).length
+          notify(errs ? `⚠ ${errs} formula problem${errs > 1 ? 's' : ''} — see Metrics & rules` : `${msg || 'Saved'} · ${ds.rows.toLocaleString()} rows`)
+        }
+      },
       setCleaning: async (cleaning, msg) => {
         setBusy(true)
         const ds = await update({ cleaning })
@@ -208,11 +220,12 @@ export default function App() {
           <AppCtx.Provider value={ctx}>
             <Header dataset={dataset} onSheet={(sheet) => update({ sheet, layout: [] }, { resetFilters: true })} onExport={exportCsv} theme={theme} setTheme={setTheme} />
             <Tabs tab={tab} setTab={setTab} />
-            {tab !== 'quality' && <QualityBanner key={`${dataset.id}-${dataset.updated_at}`} onOpen={() => setTab('quality')} />}
-            {tab !== 'quality' && <FilterRow />}
+            {tab !== 'quality' && <QualityBanner key={`${dataset.id}-${dataset.data_version}`} onOpen={() => setTab('quality')} />}
+            {tab === 'overview' && <LogicBanner onOpen={() => setTab('metrics')} />}
+            {tab !== 'quality' && tab !== 'metrics' && <FilterRow />}
             <div className="scroll">
               <div className="content">
-                <View key={`${dataset.id}-${dataset.sheet}-${dataset.updated_at}-${tab}`} />
+                <View key={`${dataset.id}-${dataset.sheet}-${dataset.data_version}-${tab}`} />
               </div>
             </div>
           </AppCtx.Provider>
@@ -243,6 +256,26 @@ function Tabs({ tab, setTab }) {
       ))}
       <span className="tab-ink" style={{ left: ink.left, width: ink.width }} />
     </nav>
+  )
+}
+
+function LogicBanner({ onOpen }) {
+  const { dataset } = useApp()
+  const [hidden, setHidden] = useState(false)
+  const { data } = useAnalysis(dataset.id, 'suggest', {}, !(dataset.measures || []).length)
+  if (hidden || (dataset.measures || []).length || !data?.items?.length) return null
+  const names = data.items.filter((i) => i.kind === 'measure').slice(0, 3).map((i) => i.name)
+  return (
+    <div className="lbanner">
+      <span>✦</span>
+      <span>
+        <b>{data.domain ? `${data.domain} data detected.` : 'Ready-made measures available.'}</b> Add {data.items.length} suggested measures &amp; rules
+        {names.length ? ` like ${names.join(', ')}` : ''} so the dashboard uses your business logic.
+      </span>
+      <span className="spacer" />
+      <button className="btn sm primary" onClick={onOpen}>Set up metrics</button>
+      <button className="btn ghost icon" onClick={() => setHidden(true)} aria-label="Hide"><Icon name="x" size={14} /></button>
+    </div>
   )
 }
 

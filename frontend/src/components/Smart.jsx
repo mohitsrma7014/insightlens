@@ -7,7 +7,7 @@ const TAB_LABEL = { rootcause: 'Root cause', pareto: 'Pareto', trends: 'Trends',
 
 export function useSummary() {
   const { dataset, filters } = useApp()
-  return useAnalysis(dataset.id, 'summary', { filters, v: dataset.updated_at })
+  return useAnalysis(dataset.id, 'summary', { filters })
 }
 
 /** Auto-generated findings across all analyses; each card opens the tab with the details. */
@@ -24,7 +24,7 @@ export default function SmartInsights({ summary, loading }) {
           <div>
             <div className="card-title">Smart insights</div>
             <div className="card-sub">
-              Found automatically{summary.target ? ` by explaining ${summary.target.value ? `${summary.target.column} = '${summary.target.value}'` : summary.target.column}` : ''}. Click a card for details.
+              Found automatically{summary.target ? ` by explaining ${summary.target.measure || (summary.target.value ? `${summary.target.column} = '${summary.target.value}'` : summary.target.column)}` : ''}. Click a card for details.
             </div>
           </div>
         </div>

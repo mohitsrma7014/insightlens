@@ -33,12 +33,16 @@ export default function DataView() {
                   <tr key={c.name}>
                     <td><b>{c.name}</b></td>
                     <td>
+                      {dataset.base_types && !(c.name in dataset.base_types) ? (
+                        <span className="badge neutral" title="Defined in Metrics & rules">▦ calculated · {c.type}</span>
+                      ) : (
                       <select className="select" style={{ height: 28 }} value={c.type} onChange={(e) => setColumnType(c.name, e.target.value)}>
                         <option value="category">category</option>
                         <option value="numeric">numeric</option>
                         <option value="datetime">datetime</option>
                         <option value="text">text (ignored)</option>
                       </select>
+                      )}
                     </td>
                     <td className="n">
                       {c.missing_pct > 0 ? <span className={`badge ${c.missing_pct > 20 ? 'warn' : 'neutral'}`}>{c.missing_pct.toFixed(1)}%</span> : <span className="muted">0</span>}

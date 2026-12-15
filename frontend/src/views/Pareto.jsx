@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useApp } from '../lib/context'
+import { measuresOf, useApp } from '../lib/context'
 import { useAnalysis } from '../lib/useAnalysis'
 import { fmt } from '../lib/format'
 import { Card, Empty, ErrorBox, Field, Loading, MetricPicker, Select } from '../components/ui'
@@ -9,7 +9,10 @@ export default function Pareto() {
   const { dataset, cols, filters, addFilter } = useApp()
   const preferred = cols.category.find((c) => /defect|reason|cause|fault|error|issue|category|type|problem/i.test(c))
   const [column, setColumn] = useState(preferred || cols.category[0])
-  const [metric, setMetric] = useState({ agg: 'count' })
+  const [metric, setMetric] = useState(() => {
+    const m = measuresOf(dataset).find((x) => x.better === 'lower' && /^\s*=?\s*(SUM|COUNT|COUNTIF)\s*\(/i.test(x.formula) && !/[/*]/.test(x.formula))
+    return m ? { measure: m.name } : { agg: 'count' }
+  })
   const [limit, setLimit] = useState(20)
 
   const { data, loading, error } = useAnalysis(dataset.id, 'pareto', { column, metric, limit, filters }, !!column)
@@ -20,7 +23,7 @@ export default function Pareto() {
     <>
       <div className="controls">
         <Field label="Analyse column"><Select value={column} onChange={setColumn} options={cols.category} /></Field>
-        <MetricPicker value={metric} onChange={setMetric} />
+        <MetricPicker value={metric} onChange={setMetric} additiveOnly />
         <Field label="Show top"><Select value={String(limit)} onChange={(v) => setLimit(Number(v))} options={['10', '20', '30', '50'].map((v) => ({ value: v, label: `${v} values` }))} /></Field>
       </div>
       {error && <ErrorBox error={error} />}

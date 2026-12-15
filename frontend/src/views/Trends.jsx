@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
-import { useApp } from '../lib/context'
+import { measuresOf, useApp } from '../lib/context'
 import { useAnalysis } from '../lib/useAnalysis'
-import { fmt } from '../lib/format'
+import { fmt, fmtM, isAdditiveFormula } from '../lib/format'
 import { seriesColors } from '../lib/palette'
 import { Card, Empty, ErrorBox, Field, FreqPicker, Icon, Loading, MetricPicker, Select } from '../components/ui'
 import { ChartTable, SeriesChart } from '../components/charts'
@@ -9,7 +9,11 @@ import { ChartTable, SeriesChart } from '../components/charts'
 export default function Trends() {
   const { dataset, cols, filters, pal, profile } = useApp()
   const [date, setDate] = useState(cols.datetime[0])
-  const [metric, setMetric] = useState({ agg: 'count' })
+  const [metric, setMetric] = useState(() => {
+    const ms = measuresOf(dataset)
+    const m = ms.find((x) => !isAdditiveFormula(x.formula)) || ms[0]
+    return m ? { measure: m.name } : { agg: 'count' }
+  })
   const [freq, setFreq] = useState('auto')
   const [split, setSplit] = useState(null)
   const [table, setTable] = useState(false)
@@ -46,10 +50,14 @@ export default function Trends() {
       {error && <ErrorBox error={error} />}
       {s && (
         <div className="stat-row">
-          <div className="stat"><div className="l">Latest {data.freq_label?.toLowerCase()}</div><div className="v">{fmt(s.last)}</div></div>
+          <div className="stat"><div className="l">Latest {data.freq_label?.toLowerCase()}</div><div className="v">{fmtM(s.last, data.metric_format)}</div></div>
           <div className="stat">
             <div className="l">Change first → latest</div>
-            <div className="v">{s.change_pct == null ? '—' : `${s.change_pct > 0 ? '+' : ''}${s.change_pct.toFixed(1)}%`}</div>
+            <div className="v">
+              {data.metric_format === 'percent'
+                ? `${s.last - s.first > 0 ? '+' : ''}${(s.last - s.first).toFixed(2)} pts`
+                : s.change_pct == null ? '—' : `${s.change_pct > 0 ? '+' : ''}${s.change_pct.toFixed(1)}%`}
+            </div>
           </div>
           <div className="stat">
             <div className="l">Overall direction</div>
@@ -57,8 +65,8 @@ export default function Trends() {
               {s.direction === 'rising' ? '↗ ' : s.direction === 'falling' ? '↘ ' : '→ '}{s.direction}
             </div>
           </div>
-          <div className="stat"><div className="l">Peak</div><div className="v">{fmt(s.peak.value)} <span className="muted small">{s.peak.x}</span></div></div>
-          <div className="stat"><div className="l">Lowest</div><div className="v">{fmt(s.low.value)} <span className="muted small">{s.low.x}</span></div></div>
+          <div className="stat"><div className="l">Peak</div><div className="v">{fmtM(s.peak.value, data.metric_format)} <span className="muted small">{s.peak.x}</span></div></div>
+          <div className="stat"><div className="l">Lowest</div><div className="v">{fmtM(s.low.value, data.metric_format)} <span className="muted small">{s.low.x}</span></div></div>
         </div>
       )}
 
@@ -72,9 +80,9 @@ export default function Trends() {
         {data && rows.length > 0 && (
           <div style={{ opacity: loading ? 0.5 : 1 }}>
             {table ? (
-              <ChartTable rows={rows} keys={keys} xLabel="Period" valueLabel={data.metric_label} />
+              <ChartTable rows={rows} keys={keys} xLabel="Period" valueLabel={data.metric_label} format={data.metric_format} />
             ) : (
-              <TrendChart rows={rows} keys={keys} colors={colors} split={split} label={data.metric_label} />
+              <TrendChart rows={rows} keys={keys} colors={colors} split={split} label={data.metric_label} format={data.metric_format} />
             )}
           </div>
         )}
@@ -83,8 +91,8 @@ export default function Trends() {
   )
 }
 
-function TrendChart({ rows, keys, colors, split, label }) {
-  if (split) return <SeriesChart rows={rows} keys={keys} type="line" colors={colors} height={360} />
+function TrendChart({ rows, keys, colors, split, label, format }) {
+  if (split) return <SeriesChart rows={rows} keys={keys} type="line" colors={colors} height={360} format={format} />
   // Total + moving average: rename keys for a clear legend
   const mapped = rows.map((r) => ({ x: r.x, [label]: r.value, 'Moving average': r.moving_avg }))
   return (
@@ -94,6 +102,7 @@ function TrendChart({ rows, keys, colors, split, label }) {
       type="line"
       colors={{ [label]: colors.value, 'Moving average': colors.moving_avg }}
       height={360}
+      format={format}
     />
   )
 }

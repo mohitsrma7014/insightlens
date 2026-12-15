@@ -45,10 +45,15 @@ def _problem_metric(target, types):
     return {"agg": "count"}
 
 
-def summary(df, types):
+def summary(df, types, measures=None, deps=None):
+    """measures: list of resolved metric dicts ({measure, formula, format, better}) defined by the user."""
     out = {"target": None, "insights": [], "top_factors": []}
     if len(df) < 10:
         return out
+    problem = next((m for m in measures or [] if m.get("better") == "lower" and not m["formula"].additive), None) \
+        or next((m for m in measures or [] if m.get("better") == "lower"), None)
+    if problem:
+        return _summary_measure(df, types, problem, measures, out, deps(problem["formula"].columns) if deps else set())
     target = guess_target(df, types)
     out["target"] = target
     work = df
@@ -177,7 +182,14 @@ def matrix(df, types, x, y, target=None, metric=None, max_x=16, max_y=16):
     if x not in df.columns or y not in df.columns:
         raise ValueError("Pick two columns")
     d = df[df[x].notna() & df[y].notna()]
-    if target and target.get("column") in d.columns:
+    if target and target.get("formula") is not None:
+        vals = A.aggregate(d, [x, y], target)
+        cnt = d.groupby([x, y], observed=True).size()
+        g = pd.DataFrame({"mean": vals, "count": cnt}).dropna()
+        overall = A.total_metric(d, target)
+        is_rate = False
+        label = target.get("measure")
+    elif target and target.get("column") in d.columns:
         col = target["column"]
         if target.get("value") not in (None, ""):
             val = (d[col].astype(str) == str(target["value"])).astype(float)
@@ -202,8 +214,87 @@ def matrix(df, types, x, y, target=None, metric=None, max_x=16, max_y=16):
         if a in xs and b in ys and r["count"] >= 3:
             cells.append({"x": str(a), "y": str(b), "value": r["mean"], "count": int(r["count"])})
     return A.to_py({"xs": sorted(map(str, xs), key=_nat), "ys": sorted(map(str, ys), key=_nat), "cells": cells,
-                    "overall": overall, "is_rate": is_rate, "label": label})
+                    "overall": overall, "is_rate": is_rate, "label": label,
+                    "format": (target or {}).get("format")})
 
 
 def _nat(s):
     return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", s)]
+
+
+def _fmt_m(v, m):
+    if v is None:
+        return "—"
+    return f"{v:,.2f}%" if m.get("format") == "percent" else A_fmt(v)
+
+
+def _summary_measure(df, types, m, measures, out, exclude=()):
+    name = m["measure"]
+    out["target"] = {"measure": name}
+    ins = out["insights"]
+    try:
+        d = A.drivers_measure(df, types, m, name, direction="high" if m.get("better") != "higher" else "low",
+                              fmt=m.get("format"), exclude=list(exclude))
+        if not d.get("error"):
+            out["top_factors"] = [f["column"] for f in d["factors"] if f["kind"] == "category"][:2]
+            if d["findings"]:
+                f = d["findings"][0]
+                share = f["impact"] / (d["total_excess"] or 1) * 100
+                ins.append({"type": "driver", "tab": "rootcause", "severity": "high" if (f.get("lift") or 0) >= 1.5 else "medium",
+                            "title": f"Biggest driver of {name}: {f['column']} = {f['value']}",
+                            "text": f"{_fmt_m(f['group_value'], m)} vs {_fmt_m(d['overall'], m)} overall"
+                                    + (f" ({f['lift']:.1f}×)" if f.get("lift") else "") + f". ~{share:.0f}% of the excess.",
+                            "value": f.get("lift")})
+            big = [c for c in d["combos"] if c["count"] >= max(30, d["rows"] * 0.01)] or d["combos"]
+            if big:
+                c = max(big, key=lambda x: x.get("lift") or 0)
+                ins.append({"type": "combo", "tab": "rootcause", "severity": "medium",
+                            "title": f"Risky combination: {c['values'][0]} + {c['values'][1]}",
+                            "text": f"{name} reaches {_fmt_m(c['group_value'], m)} for {c['columns'][0]} {c['values'][0]} "
+                                    f"with {c['columns'][1]} {c['values'][1]} ({c['count']:,} rows).",
+                            "value": c.get("lift")})
+    except Exception:
+        pass
+    # Pareto on an additive "lower is better" measure (e.g. Rejection Qty), else row count
+    add_m = next((x for x in measures if x.get("better") == "lower" and x["formula"].additive), None)
+    pm = add_m or {"agg": "count"}
+    cats = [c for c, t in types.items() if t == "category" and c in df.columns]
+    pcol = next((c for c in cats if DEFECT_COL.search(c) and 3 <= df[c].nunique() <= 60), None) \
+        or next((c for c in cats if 3 <= df[c].nunique() <= 30), None)
+    if pcol:
+        try:
+            p = A.pareto(df, pcol, pm)
+            if p.get("rows"):
+                top = p["rows"][0]
+                ins.append({"type": "pareto", "tab": "pareto", "severity": "medium",
+                            "title": f"80/20: {p['vital_few']} of {p['total_categories']} {pcol} values",
+                            "text": f"'{top['x']}' alone is {top['share']:.0f}% of {A.metric_label(pm).lower()}. "
+                                    f"The top {p['vital_few']} cover ~{p['vital_share']:.0f}%.",
+                            "value": p["vital_few"]})
+        except Exception:
+            pass
+    dates = [c for c, t in types.items() if t == "datetime" and c in df.columns]
+    if dates:
+        try:
+            t = A.trend(df, dates[0], m, freq="auto")
+            st = t.get("stats")
+            if st and st.get("change_pct") is not None:
+                word = {"rising": "rising", "falling": "falling", "flat": "stable"}[st["direction"]]
+                bad = (st["direction"] == "rising" and m.get("better") == "lower") or (st["direction"] == "falling" and m.get("better") == "higher")
+                ins.append({"type": "trend", "tab": "trends", "severity": "high" if bad else "low",
+                            "title": f"Trend: {name} {word}",
+                            "text": f"Per {t['freq_label'].lower()}: {_fmt_m(st['first'], m)} → {_fmt_m(st['last'], m)}. "
+                                    f"Peak {_fmt_m(st['peak']['value'], m)} in {st['peak']['x']}.",
+                            "value": st["change_pct"]})
+            an = A.anomalies(df, types, dates[0], m, freq="W" if t.get("freq") in ("D", "W") else t.get("freq"))
+            if an.get("anomalies"):
+                a = an["anomalies"][0]
+                contrib = a["contributors"][0] if a["contributors"] else None
+                ins.append({"type": "anomaly", "tab": "anomalies", "severity": "high" if a["direction"] == "spike" else "medium",
+                            "title": f"Unusual {a['direction']} of {name} in {an['freq_label'].lower()} of {a['x']}",
+                            "text": f"{_fmt_m(a['value'], m)} vs ~{_fmt_m(a['baseline'], m)} expected"
+                                    + (f"; most rows from {contrib['column']} = {contrib['value']}." if contrib else "."),
+                            "value": a.get("change_pct")})
+        except Exception:
+            pass
+    return A.to_py(out)

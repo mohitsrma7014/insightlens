@@ -32,6 +32,7 @@ export const AGG_LABELS = {
 }
 
 export function metricLabel(m) {
+  if (m?.measure) return m.measure
   if (!m || m.agg === 'count' || !m.column) return 'Row count'
   const n = { sum: 'Total', mean: 'Average', median: 'Median', min: 'Min', max: 'Max', nunique: 'Distinct' }
   return `${n[m.agg] || m.agg} of ${m.column}`
@@ -66,4 +67,26 @@ export function downloadBlob(blob, filename) {
   a.download = filename
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+/** Format a value of a measure. Percent measures already include the ×100. */
+export function fmtM(v, format) {
+  if (v === null || v === undefined || Number.isNaN(v)) return '—'
+  if (typeof v !== 'number') return String(v)
+  if (format === 'percent') return `${Math.abs(v) < 10 ? v.toFixed(2) : v.toFixed(1)}%`
+  if (format === 'currency') return `₹${Math.abs(v) >= 10000 ? compact.format(v) : full.format(v)}`
+  return fmt(v)
+}
+
+export function fmtAxis(v, format) {
+  if (typeof v !== 'number') return v
+  if (format === 'percent') return `${Math.abs(v) < 10 ? +v.toFixed(1) : Math.round(v)}%`
+  if (format === 'currency') return `₹${compact.format(v)}`
+  return compact.format(v)
+}
+
+/** A plain SUM()/COUNT()/COUNTIF() measure can be added up across groups (stacked bars, Pareto). */
+export function isAdditiveFormula(formula) {
+  const f = String(formula || '').trim().replace(/^=/, '')
+  return /^(SUM|COUNT|COUNTIF)\s*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)$/i.test(f)
 }

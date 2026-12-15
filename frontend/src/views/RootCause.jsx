@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useApp } from '../lib/context'
+import { measuresOf, useApp } from '../lib/context'
 import { useAnalysis } from '../lib/useAnalysis'
-import { fmt } from '../lib/format'
+import { fmt, fmtM, isAdditiveFormula } from '../lib/format'
 import { Card, ColumnChips, Empty, ErrorBox, Field, Loading, Seg, Select } from '../components/ui'
 import { SeriesChart } from '../components/charts'
 import { badValue, guessTarget } from '../lib/guess'
@@ -9,28 +9,35 @@ import FactorMap from '../components/FactorMap'
 
 export default function RootCause() {
   const { dataset, cols, filters, addFilter, pal } = useApp()
-  const initial = useMemo(() => guessTarget(cols), [cols])
+  const measures = useMemo(() => measuresOf(dataset), [dataset])
+  // A user measure (e.g. Rejection %) is the best default "problem" when one exists
+  const initial = useMemo(() => {
+    const m = measures.find((x) => x.better === 'lower' && !isAdditiveFormula(x.formula)) || measures.find((x) => x.better === 'lower')
+    return m ? { measure: m.name } : guessTarget(cols)
+  }, [cols, measures])
   const [target, setTarget] = useState(initial)
-  const [direction, setDirection] = useState('high')
+  const mDef = target.measure ? measures.find((m) => m.name === target.measure) : null
+  const [direction, setDirection] = useState(mDef?.better === 'higher' ? 'low' : 'high')
   const [exclude, setExclude] = useState([])
 
   useEffect(() => setTarget(initial), [initial])
 
-  const targetType = cols.info[target.column]?.type
+  const targetType = target.measure ? 'measure' : cols.info[target.column]?.type
   const targetOptions = [
+    ...measures.map((m) => ({ value: `m:${m.name}`, label: `★ ${m.name} · measure` })),
     ...cols.category.filter((c) => cols.info[c].unique <= 60).map((c) => ({ value: c, label: `${c} · category` })),
     ...cols.numeric.map((c) => ({ value: c, label: `${c} · numeric` })),
   ]
   const body = {
-    target: { column: target.column, value: targetType === 'category' ? target.value : null },
+    target: target.measure ? { measure: target.measure } : { column: target.column, value: targetType === 'category' ? target.value : null },
     direction,
     exclude,
     filters,
   }
-  const ready = target.column && (targetType !== 'category' || target.value)
+  const ready = target.measure || (target.column && (targetType !== 'category' || target.value))
   const { data, loading, error } = useAnalysis(dataset.id, 'drivers', body, !!ready)
 
-  const fmtV = (v) => (data?.is_rate ? `${(v * 100).toFixed(1)}%` : fmt(v))
+  const fmtV = (v) => (data?.is_rate ? `${(v * 100).toFixed(1)}%` : data?.format ? fmtM(v, data.format) : fmt(v))
   const excessTotal = data?.findings?.reduce((a, f) => a + f.impact, 0) || 1
 
   if (!targetOptions.length) return <Empty>Need at least one category or numeric column to analyse.</Empty>
@@ -40,8 +47,14 @@ export default function RootCause() {
       <div className="controls">
         <Field label="Problem to explain">
           <Select
-            value={target.column}
+            value={target.measure ? `m:${target.measure}` : target.column}
             onChange={(c) => {
+              if (c.startsWith('m:')) {
+                const m = measures.find((x) => x.name === c.slice(2))
+                setTarget({ measure: c.slice(2) })
+                setDirection(m?.better === 'higher' ? 'low' : 'high')
+                return
+              }
               const info = cols.info[c]
               setTarget({ column: c, value: info?.type === 'category' ? badValue(info) : null })
               setExclude((x) => x.filter((e) => e !== c))
@@ -56,13 +69,14 @@ export default function RootCause() {
         )}
         <Field label="What is bad?">
           <Seg value={direction} onChange={setDirection} options={[{ value: 'high', label: targetType === 'category' ? 'Higher rate' : 'Higher value' }, { value: 'low', label: targetType === 'category' ? 'Lower rate' : 'Lower value' }]} />
+          {targetType === 'measure' && <span className="muted small">Columns used inside the measure are skipped automatically.</span>}
         </Field>
         <Field label="Ignore these columns (e.g. columns that are just another form of the problem)">
           <ColumnChips options={cols.all.filter((c) => c !== target.column && (cols.info[c].type === 'category' || cols.info[c].type === 'numeric'))} selected={exclude} onChange={setExclude} />
         </Field>
       </div>
 
-      {filters.some((f) => f.column === target.column) && (
+      {!target.measure && filters.some((f) => f.column === target.column) && (
         <div className="err" style={{ marginBottom: 12, background: 'var(--warning-bg)', color: 'var(--serious)' }}>
           ⚠ You have a filter on “{target.column}”, the column being explained. Remove it to compare problem rows against normal rows.
         </div>
@@ -74,7 +88,7 @@ export default function RootCause() {
       {data && !data.error && (
         <div style={{ opacity: loading ? 0.55 : 1, transition: 'opacity .2s' }}>
           <div className="stat-row">
-            <div className="stat"><div className="l">Baseline {data.is_rate ? 'rate' : 'average'}</div><div className="v">{fmtV(data.overall)}</div></div>
+            <div className="stat"><div className="l">Baseline {target.measure ? `(${target.measure})` : data.is_rate ? 'rate' : 'average'}</div><div className="v">{fmtV(data.overall)}</div></div>
             <div className="stat"><div className="l">Rows analysed</div><div className="v">{data.rows.toLocaleString()}</div></div>
             <div className="stat"><div className="l">Factors tested</div><div className="v">{data.factors.length}</div></div>
             <div className="stat" style={{ gridColumn: 'span 2' }}><div className="l">Explaining</div><div className="v" style={{ fontSize: 14, paddingTop: 4 }}>{data.target_label}</div></div>
@@ -96,7 +110,7 @@ export default function RootCause() {
                 <div className="table-wrap" style={{ maxHeight: 460 }}>
                   <table className="t">
                     <thead>
-                      <tr><th>Factor</th><th>Value</th><th className="n">Rows</th><th className="n">{data.is_rate ? 'Rate' : 'Avg'}</th><th className="n">Lift</th><th>Share of excess</th><th></th></tr>
+                      <tr><th>Factor</th><th>Value</th><th className="n">Rows</th><th className="n">{target.measure ? 'Value' : data.is_rate ? 'Rate' : 'Avg'}</th><th className="n">Lift</th><th>Share of excess</th><th></th></tr>
                     </thead>
                     <tbody>
                       {data.findings.map((f, i) => (
@@ -151,7 +165,7 @@ export default function RootCause() {
                 <Card title="Combinations to watch" sub="Two conditions together that are worse than either alone">
                   <div className="table-wrap">
                     <table className="t">
-                      <thead><tr><th>Condition</th><th className="n">Rows</th><th className="n">{data.is_rate ? 'Rate' : 'Avg'}</th><th className="n">Lift</th><th></th></tr></thead>
+                      <thead><tr><th>Condition</th><th className="n">Rows</th><th className="n">{target.measure ? 'Value' : data.is_rate ? 'Rate' : 'Avg'}</th><th className="n">Lift</th><th></th></tr></thead>
                       <tbody>
                         {data.combos.map((c, i) => (
                           <tr key={i}>
@@ -171,8 +185,8 @@ export default function RootCause() {
 
             {data.factors.filter((f) => f.kind === 'numeric' && f.bins?.length && !f.possible_leak).slice(0, 2).map((f) => (
               <div className="span-6" key={f.column}>
-                <Card title={`${data.is_rate ? 'Rate' : 'Average'} by ${f.column} range`} sub={`Rank correlation ${f.correlation > 0 ? '+' : ''}${f.correlation.toFixed(2)}`}>
-                  <SeriesChart rows={f.bins.map((b) => ({ x: b.x, value: data.is_rate ? b.value * 100 : b.value }))} keys={['value']} colors={{ value: pal.series[0] }} type="bar" height={220} valueLabel={data.is_rate ? 'Rate %' : 'Average'} />
+                <Card title={`${target.measure || (data.is_rate ? 'Rate' : 'Average')} by ${f.column} range`} sub={`Rank correlation ${f.correlation > 0 ? '+' : ''}${f.correlation.toFixed(2)}`}>
+                  <SeriesChart rows={f.bins.map((b) => ({ x: b.x, value: data.is_rate ? b.value * 100 : b.value }))} keys={['value']} colors={{ value: pal.series[0] }} type="bar" height={220} valueLabel={target.measure || (data.is_rate ? 'Rate %' : 'Average')} format={data.format} />
                 </Card>
               </div>
             ))}

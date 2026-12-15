@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
-import { useApp } from '../lib/context'
+import { measuresOf, useApp } from '../lib/context'
 import { useAnalysis } from '../lib/useAnalysis'
-import { fmt, metricLabel, periodRange } from '../lib/format'
+import { fmt, fmtM, isAdditiveFormula, metricLabel, periodRange } from '../lib/format'
 import { seriesColors } from '../lib/palette'
 import { Card, Empty, ErrorBox, Field, Icon, Loading, MetricPicker, Modal, Select } from '../components/ui'
 import { ChartTable, SeriesChart } from '../components/charts'
@@ -13,7 +13,21 @@ const AVG_WORDS = ['temp', 'rate', '%', 'pct', 'percent', 'ratio', 'score', 'pri
 const defaultAgg = (c) => (AVG_WORDS.some((w) => c.toLowerCase().includes(w)) ? 'mean' : 'sum')
 const uid = () => Math.random().toString(36).slice(2, 9)
 
-export function defaultLayout(cols) {
+/** Categories worth charting; the strongest root-cause factors come first when known. */
+function goodCategories(cols, top = []) {
+  const ok = cols.category.filter((c) => cols.info[c].unique >= 2 && cols.info[c].unique <= 40)
+  const rank = (c) => (top.includes(c) ? top.indexOf(c) : 10 + Math.abs(cols.info[c].unique - 8))
+  return ok.sort((a, b) => rank(a) - rank(b))
+}
+
+/** Main measures first: ratios that should go down (e.g. Rejection %), then the rest. */
+function rankMeasures(ms) {
+  const score = (m) => (isAdditiveFormula(m.formula) ? 2 : 0) + (m.better === 'lower' ? 0 : 1)
+  return [...ms].sort((a, b) => score(a) - score(b))
+}
+
+export function defaultLayout(cols, measures = [], top = []) {
+  if (measures.length) return measureLayout(cols, measures, top)
   const items = [{ kind: 'kpi', id: uid(), agg: 'count' }]
   cols.numeric.slice(0, 4).forEach((c) => items.push({ kind: 'kpi', id: uid(), column: c, agg: defaultAgg(c) }))
 
@@ -35,6 +49,28 @@ export function defaultLayout(cols) {
   }
   if (cols.numeric[0]) {
     items.push({ kind: 'chart', id: uid(), title: `Distribution of ${cols.numeric[0]}`, type: 'bar', x: cols.numeric[0], metric, size: 6 })
+  }
+  return items
+}
+
+/** Dashboard built around the user's measures: KPIs, trend of the main measure, and where it is worst. */
+function measureLayout(cols, measures, top) {
+  const items = rankMeasures(measures).slice(0, 5).map((m) => ({ kind: 'kpi', id: uid(), measure: m.name }))
+  items.push({ kind: 'kpi', id: uid(), agg: 'count' })
+  const main = measures.find((m) => !isAdditiveFormula(m.formula) && m.better === 'lower') || measures.find((m) => !isAdditiveFormula(m.formula)) || measures[0]
+  const qty = measures.find((m) => isAdditiveFormula(m.formula) && m.better === 'lower') || measures.find((m) => isAdditiveFormula(m.formula))
+  const cats = goodCategories(cols, top)
+  if (cols.datetime.length) {
+    items.push({ kind: 'chart', id: uid(), title: `${main.name} over time`, type: 'line', x: cols.datetime[0], metric: { measure: main.name }, size: 12 })
+  }
+  cats.slice(0, 4).forEach((c) => {
+    items.push({ kind: 'chart', id: uid(), title: `${main.name} by ${c}`, type: cols.info[c].unique > 6 ? 'hbar' : 'bar', x: c, metric: { measure: main.name }, size: 6, limit: 15 })
+  })
+  if (qty && cats.length >= 2) {
+    items.push({ kind: 'chart', id: uid(), title: `${qty.name} by ${cats[0]} and ${cats[1]}`, type: 'stacked', x: cats[1], split: cats[0], metric: { measure: qty.name }, size: 12, limit: 15 })
+  }
+  if (cats.length >= 2) {
+    items.push({ kind: 'chart', id: uid(), title: `${main.name} by ${cats[0]} and ${cats[1]}`, type: 'bar', x: cats[1], split: cats[0], metric: { measure: main.name }, size: 12, limit: 15 })
   }
   return items
 }
@@ -63,21 +99,22 @@ function Sparkline({ values, color, id }) {
   )
 }
 
-function KpiCard({ k, value, spark, onRemove }) {
+function KpiCard({ k, value, spark, format, onRemove }) {
   const { dataset, filters, pal } = useApp()
   const shown = useCountUp(value ?? null)
   const tilt = useTilt(9)
   const last = spark?.[spark.length - 1]
   const prev = spark?.[spark.length - 2]
-  const delta = spark && prev ? ((last - prev) / Math.abs(prev)) * 100 : null
+  const delta = spark && prev ? (format === 'percent' ? last - prev : ((last - prev) / Math.abs(prev)) * 100) : null
+  const deltaTxt = delta == null || !isFinite(delta) ? null : `${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta).toFixed(format === 'percent' ? 2 : 1)}${format === 'percent' ? ' pts' : '%'} vs previous period`
   return (
     <div className="tilt-host">
       <div className="card kpi" {...tilt}>
         <span className="glare" />
-        <div className="label" title={k.label || metricLabel(k)}>{k.label || (k.agg === 'count' ? 'Rows' : metricLabel(k))}</div>
-        <div className="value">{value == null ? '…' : fmt(shown)}</div>
+        <div className="label" title={k.label || metricLabel(k)}>{k.label || (k.measure ? k.measure : k.agg === 'count' ? 'Rows' : metricLabel(k))}</div>
+        <div className="value">{value == null ? '…' : format ? fmtM(shown, format) : fmt(shown)}</div>
         <div className="sub">
-          {k.agg === 'count' && filters.length ? `of ${dataset.rows.toLocaleString()} total` : delta != null && isFinite(delta) ? `${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta).toFixed(1)}% vs previous period` : ' '}
+          {!k.measure && k.agg === 'count' && filters.length ? `of ${dataset.rows.toLocaleString()} total` : deltaTxt || ' '}
         </div>
         <Sparkline values={spark} color={pal.series[0]} id={`sp-${k.id}`} />
         <button className="btn ghost icon x" onClick={() => onRemove(k.id)} aria-label="Remove KPI">
@@ -90,11 +127,11 @@ function KpiCard({ k, value, spark, onRemove }) {
 
 function KpiRow({ items, onRemove, onAdd }) {
   const { dataset, filters } = useApp()
-  const { data } = useAnalysis(dataset.id, 'kpis', { items: items.map((k) => ({ column: k.column, agg: k.agg })), filters, sparklines: true })
+  const { data } = useAnalysis(dataset.id, 'kpis', { items: items.map((k) => (k.measure ? { measure: k.measure } : { column: k.column, agg: k.agg })), filters, sparklines: true })
   return (
     <div className="kpi-row">
       {items.map((k, i) => (
-        <KpiCard key={k.id} k={k} value={data?.values?.[i]} spark={data?.sparks?.[i]} onRemove={onRemove} />
+        <KpiCard key={k.id} k={k} value={data?.values?.[i]} spark={data?.sparks?.[i]} format={data?.formats?.[i]} onRemove={onRemove} />
       ))}
       <div className="card kpi add" onClick={onAdd} role="button" tabIndex={0}>
         <span><Icon name="plus" /> Add KPI</span>
@@ -126,8 +163,23 @@ const TYPES = [
   { value: 'area', label: 'Area' },
 ]
 
+function quickPicks(cols, measures) {
+  const cats = goodCategories(cols)
+  measures = rankMeasures(measures)
+  const date = cols.datetime[0]
+  const picks = []
+  const ms = measures.length ? measures.slice(0, 4).map((m) => ({ metric: { measure: m.name }, name: m.name, additive: isAdditiveFormula(m.formula) })) : [{ metric: { agg: 'count' }, name: 'Rows', additive: true }]
+  ms.forEach((m) => {
+    if (date) picks.push({ label: `${m.name} over time`, type: 'line', x: date, metric: m.metric, size: 12 })
+    cats.slice(0, 3).forEach((c) => picks.push({ label: `${m.name} by ${c}`, type: cols.info[c].unique > 6 ? 'hbar' : 'bar', x: c, metric: m.metric, size: 6 }))
+    if (cats.length >= 2) picks.push({ label: `${m.name} by ${cats[1]}, split by ${cats[0]}`, type: m.additive ? 'stacked' : 'bar', x: cats[1], split: cats[0], metric: m.metric, size: 12 })
+  })
+  return picks.slice(0, 14)
+}
+
 export function ChartBuilder({ initial, onSave, onClose }) {
-  const { cols } = useApp()
+  const { cols, dataset } = useApp()
+  const measures = measuresOf(dataset)
   const [c, setC] = useState(
     initial || { kind: 'chart', id: uid(), title: '', type: 'bar', x: cols.category[0] || cols.all[0], metric: { agg: 'count' }, split: null, limit: 12, size: 6 },
   )
@@ -138,10 +190,28 @@ export function ChartBuilder({ initial, onSave, onClose }) {
     <Modal
       title={initial ? 'Edit chart' : 'Add chart'}
       onClose={onClose}
-      width={600}
+      width={680}
       footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!c.x} onClick={() => onSave({ ...c, title: c.title || autoTitle })}>{initial ? 'Save' : 'Add chart'}</button></>}
     >
       <div className="modal-body">
+        {!initial && (
+          <Field label="Quick picks (recommended for this data)" className="full">
+            <div className="picks">
+              {quickPicks(cols, measures).map((p) => (
+                <button key={p.label} className="pick" onClick={() => setC((prev) => ({ ...prev, ...p, split: p.split || null, title: p.label, limit: 15 }))}>{p.label}</button>
+              ))}
+            </div>
+          </Field>
+        )}
+        <div className="guide full">
+          <b>How to choose:</b> <b>X axis</b> = what you compare (a category like Machine, or a date). <b>Measure</b> = the number (Y axis).
+          <b> Split by</b> = an optional second category shown as colours.
+          Use <b>Line/Area</b> for dates, <b>Bar</b> for a few categories, <b>H-Bar</b> for many or long names.
+          Use <b>Stacked</b> only for totals (quantities, counts) — never for % or averages.
+          {c.type === 'stacked' && c.metric?.measure && !isAdditiveFormula(measures.find((m) => m.name === c.metric.measure)?.formula) && (
+            <div style={{ color: 'var(--serious)', marginTop: 4 }}>⚠ “{c.metric.measure}” is a ratio/average, so stacking would add percentages. It will be drawn as grouped bars instead.</div>
+          )}
+        </div>
         <Field label="Chart type" className="full">
           <div className="type-pick">
             {TYPES.map((t) => (
@@ -189,7 +259,9 @@ function ChartCard({ item, onEdit, onRemove, onMove, onDuplicate }) {
         ? (v) => addFilter({ column: item.x, op: 'date_between', value: periodRange(v, data.freq) })
         : null
   // Time on X should read as a line unless the user chose bars on purpose
-  const type = xType === 'datetime' && item.type === 'hbar' ? 'bar' : item.type
+  const ratio = item.metric?.measure && !isAdditiveFormula(dataset.measures?.find((m) => m.name === item.metric.measure)?.formula)
+  let type = xType === 'datetime' && item.type === 'hbar' ? 'bar' : item.type
+  if (type === 'stacked' && ratio) type = 'bar' // never stack percentages / averages
 
   return (
     <div className={`span-${item.size || 6}`}>
@@ -213,9 +285,9 @@ function ChartCard({ item, onEdit, onRemove, onMove, onDuplicate }) {
         {data && data.rows.length > 0 && (
           <div style={{ opacity: loading ? 0.5 : 1, transition: 'opacity .2s' }}>
             {showTable ? (
-              <ChartTable rows={data.rows} keys={data.keys} xLabel={item.x} valueLabel={data.metric_label} />
+              <ChartTable rows={data.rows} keys={data.keys} xLabel={item.x} valueLabel={data.metric_label} format={data.metric_format} />
             ) : (
-              <SeriesChart rows={data.rows} keys={data.keys} type={type} colors={colors} onSelect={onSelect} valueLabel={data.metric_label} height={item.size >= 12 ? 300 : 260} />
+              <SeriesChart rows={data.rows} keys={data.keys} type={type} colors={colors} onSelect={onSelect} valueLabel={data.metric_label} format={data.metric_format} height={item.size >= 12 ? 300 : 260} />
             )}
           </div>
         )}
@@ -241,12 +313,14 @@ function Highlights() {
 
 export default function Overview() {
   const { dataset, cols, saveLayout } = useApp()
-  const layout = useMemo(() => (dataset.layout?.length ? dataset.layout : defaultLayout(cols)), [dataset.layout, cols])
+  const measures = useMemo(() => measuresOf(dataset), [dataset])
+  const { data: summary, loading: summaryLoading } = useSummary()
+  const top = summary?.top_factors
+  const layout = useMemo(() => (dataset.layout?.length ? dataset.layout : defaultLayout(cols, measures, top || [])), [dataset.layout, cols, measures, top])
   const kpis = layout.filter((i) => i.kind === 'kpi')
   const charts = layout.filter((i) => i.kind === 'chart')
   const [editing, setEditing] = useState(null) // chart item | 'new'
   const [addingKpi, setAddingKpi] = useState(false)
-  const { data: summary, loading: summaryLoading } = useSummary()
 
   const save = (next) => saveLayout(next)
   const replace = (item) => save(layout.some((i) => i.id === item.id) ? layout.map((i) => (i.id === item.id ? item : i)) : [...layout, item])
@@ -279,7 +353,7 @@ export default function Overview() {
         Charts
         <span className="muted small" style={{ fontWeight: 400 }}>Click any bar to drill down · layout is saved per file</span>
         <span className="spacer" />
-        <button className="btn sm ghost" onClick={() => save(defaultLayout(cols))}>Reset layout</button>
+        <button className="btn sm ghost" onClick={() => save(defaultLayout(cols, measures, top || []))} title="Rebuild the dashboard (uses your measures if you have any)">Reset layout</button>
         <button className="btn sm primary" onClick={() => setEditing('new')}><Icon name="plus" size={14} /> Add chart</button>
       </div>
       <div className="grid">

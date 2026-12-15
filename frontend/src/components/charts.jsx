@@ -15,7 +15,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { fmt, fmtCompact } from '../lib/format'
+import { fmt, fmtAxis, fmtM } from '../lib/format'
 import { useApp } from '../lib/context'
 import { reducedMotion } from '../lib/motion'
 
@@ -26,7 +26,7 @@ const trunc = (s, n = 16) => {
   return t.length > n ? `${t.slice(0, n - 1)}…` : t
 }
 
-export function ChartTooltip({ active, payload, label, hint, pct }) {
+export function ChartTooltip({ active, payload, label, hint, pct, format }) {
   if (!active || !payload?.length) return null
   return (
     <div className="tooltip">
@@ -36,7 +36,7 @@ export function ChartTooltip({ active, payload, label, hint, pct }) {
         .map((p) => (
           <div className="tt-row" key={p.dataKey}>
             <i style={{ background: p.color || p.stroke || p.fill }} />
-            <b>{pct ? fmt(p.value, { pct: true }) : fmt(p.value)}</b>
+            <b>{pct ? fmt(p.value, { pct: true }) : format ? fmtM(p.value, format) : fmt(p.value)}</b>
             <span>{p.name === 'value' ? '' : p.name}</span>
           </div>
         ))}
@@ -71,13 +71,14 @@ function axisProps(pal) {
  * Generic chart for the custom builder and simple breakdowns.
  * rows: [{x, <key>: number, ...}], keys: series keys, colors: {key: color}
  */
-export function SeriesChart({ rows, keys, type = 'bar', colors, height = 280, onSelect, valueLabel }) {
+export function SeriesChart({ rows, keys, type = 'bar', colors, height = 280, onSelect, valueLabel, format }) {
+  const tickFmt = (v) => fmtAxis(v, format)
   const { pal } = useApp()
   const uid = useId().replace(/:/g, '')
   const ax = axisProps(pal)
   const grid = <CartesianGrid stroke={pal.grid} vertical={false} />
   const hint = onSelect ? 'Click to filter by this value' : null
-  const tt = <Tooltip content={<ChartTooltip hint={hint} />} cursor={{ fill: pal.grid, opacity: 0.5 }} />
+  const tt = <Tooltip content={<ChartTooltip hint={hint} format={format} />} cursor={{ fill: pal.grid, opacity: 0.5 }} />
   const nameOf = (k) => (k === 'value' ? valueLabel || 'Value' : k)
   const click = onSelect ? (d) => onSelect(d?.payload?.x ?? d?.x) : undefined
   const legend = <Legend items={keys.length > 1 ? keys.map((k) => ({ key: k, label: k, color: colors[k] })) : null} />
@@ -100,8 +101,8 @@ export function SeriesChart({ rows, keys, type = 'bar', colors, height = 280, on
             </defs>
             {grid}
             <XAxis dataKey="x" {...ax} tickFormatter={(v) => trunc(v, 12)} minTickGap={16} />
-            <YAxis {...ax} axisLine={false} tickFormatter={fmtCompact} width={52} />
-            <Tooltip content={<ChartTooltip />} cursor={{ stroke: pal.axis, strokeWidth: 1 }} />
+            <YAxis {...ax} axisLine={false} tickFormatter={tickFmt} width={56} />
+            <Tooltip content={<ChartTooltip format={format} />} cursor={{ stroke: pal.axis, strokeWidth: 1 }} />
             {keys.map((k) =>
               type === 'line' ? (
                 <Line key={k} dataKey={k} name={nameOf(k)} stroke={colors[k]} strokeWidth={2} dot={rows.length <= 24 ? { r: 3, strokeWidth: 0, fill: colors[k] } : false} activeDot={{ r: 5, stroke: pal.surface, strokeWidth: 2 }} connectNulls isAnimationActive={anim} />
@@ -140,13 +141,13 @@ export function SeriesChart({ rows, keys, type = 'bar', colors, height = 280, on
           <CartesianGrid stroke={pal.grid} vertical={horizontal} horizontal={!horizontal} />
           {horizontal ? (
             <>
-              <XAxis type="number" {...ax} axisLine={false} tickFormatter={fmtCompact} />
+              <XAxis type="number" {...ax} axisLine={false} tickFormatter={tickFmt} />
               <YAxis type="category" dataKey="x" {...ax} width={130} tickFormatter={(v) => trunc(v, 18)} interval={0} />
             </>
           ) : (
             <>
               <XAxis dataKey="x" {...ax} interval={many ? 'preserveStartEnd' : 0} tickFormatter={(v) => trunc(v, many ? 10 : 14)} angle={many ? -30 : 0} textAnchor={many ? 'end' : 'middle'} height={many ? 50 : 30} />
-              <YAxis {...ax} axisLine={false} tickFormatter={fmtCompact} width={52} />
+              <YAxis {...ax} axisLine={false} tickFormatter={tickFmt} width={56} />
             </>
           )}
           {tt}
@@ -206,7 +207,7 @@ export function ParetoChart({ rows, onSelect, height = 340 }) {
 }
 
 /** Time series with its expected baseline and anomaly markers. */
-export function AnomalyChart({ rows, valueLabel, height = 320 }) {
+export function AnomalyChart({ rows, valueLabel, height = 320, format }) {
   const { pal } = useApp()
   const ax = axisProps(pal)
   const dot = (props) => {
@@ -236,8 +237,8 @@ export function AnomalyChart({ rows, valueLabel, height = 320 }) {
         <ComposedChart data={rows} margin={{ top: 18, right: 16, bottom: 4, left: 0 }}>
           <CartesianGrid stroke={pal.grid} vertical={false} />
           <XAxis dataKey="x" {...ax} minTickGap={20} />
-          <YAxis {...ax} axisLine={false} tickFormatter={fmtCompact} width={52} />
-          <Tooltip content={<ChartTooltip />} cursor={{ stroke: pal.axis }} />
+          <YAxis {...ax} axisLine={false} tickFormatter={(v) => fmtAxis(v, format)} width={56} />
+          <Tooltip content={<ChartTooltip format={format} />} cursor={{ stroke: pal.axis }} />
           <Line dataKey="baseline" name="Expected" stroke={pal.ink2} strokeDasharray="5 4" strokeWidth={1.5} dot={false} isAnimationActive={anim} />
           <Line dataKey="value" name={valueLabel || 'Value'} stroke={pal.series[0]} strokeWidth={2} dot={dot} activeDot={{ r: 5 }} isAnimationActive={anim} />
         </ComposedChart>
@@ -247,7 +248,7 @@ export function AnomalyChart({ rows, valueLabel, height = 320 }) {
 }
 
 /** Small table version of any chart (accessibility + exact numbers). */
-export function ChartTable({ rows, keys, xLabel = 'Category', valueLabel }) {
+export function ChartTable({ rows, keys, xLabel = 'Category', valueLabel, format }) {
   return (
     <div className="table-wrap" style={{ maxHeight: 320 }}>
       <table className="t">
@@ -267,7 +268,7 @@ export function ChartTable({ rows, keys, xLabel = 'Category', valueLabel }) {
               <td>{r.x}</td>
               {keys.map((k) => (
                 <td className="n" key={k}>
-                  {fmt(r[k], { compact: false })}
+                  {format ? fmtM(r[k], format) : fmt(r[k], { compact: false })}
                 </td>
               ))}
             </tr>

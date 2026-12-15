@@ -58,11 +58,25 @@ def to_py(obj):
 # ----------------------------------------------------------------------------
 # Reading files
 # ----------------------------------------------------------------------------
+def _engine(path):
+    """python-calamine reads Excel 5-10x faster than openpyxl; fall back if not installed."""
+    try:
+        import python_calamine  # noqa: F401
+        return "calamine"
+    except ImportError:
+        return None
+
+
 def list_sheets(path):
     if str(path).lower().endswith(".csv"):
         return ["CSV"]
-    with pd.ExcelFile(path) as xf:
-        return list(xf.sheet_names)
+    eng = _engine(path)
+    try:
+        with pd.ExcelFile(path, engine=eng) as xf:
+            return list(xf.sheet_names)
+    except Exception:
+        with pd.ExcelFile(path) as xf:
+            return list(xf.sheet_names)
 
 
 def _find_header_row(raw, scan=20):
@@ -100,7 +114,12 @@ def read_table(path, sheet=None):
     if path.lower().endswith(".csv"):
         raw = pd.read_csv(path, header=None, dtype=object, encoding_errors="replace")
     else:
-        raw = pd.read_excel(path, sheet_name=sheet if sheet is not None else 0, header=None)
+        target = sheet if sheet is not None else 0
+        eng = _engine(path)
+        try:
+            raw = pd.read_excel(path, sheet_name=target, header=None, engine=eng)
+        except Exception:
+            raw = pd.read_excel(path, sheet_name=target, header=None)
 
     raw = raw.dropna(how="all").dropna(axis=1, how="all")
     if raw.empty:
@@ -211,7 +230,11 @@ def convert_column(s, col_type):
         txt = _fmt(v)
         return None if txt.lower() in _PLACEHOLDERS else txt
 
-    return s.map(clean).astype(object)
+    # Clean each distinct value once, then map — much faster on large files
+    uniq = pd.unique(s.dropna())
+    mapping = {u: clean(u) for u in uniq}
+    out = s.map(mapping)
+    return out.astype(object).where(out.notna(), None)
 
 
 _PLACEHOLDERS = {"", "nan", "none", "null", "n/a", "na", "#n/a", "-", "--", "?", "#value!", "#ref!", "#div/0!", "nil"}
@@ -311,6 +334,8 @@ def apply_filters(df, filters):
 # Aggregation helpers
 # ----------------------------------------------------------------------------
 def metric_label(metric):
+    if (metric or {}).get("measure"):
+        return metric["measure"]
     col, agg = (metric or {}).get("column"), (metric or {}).get("agg", "count")
     if agg == "count" or not col:
         return "Row count"
@@ -320,6 +345,18 @@ def metric_label(metric):
 
 def aggregate(df, by, metric):
     """Group df by `by` (column name or Series) and aggregate the metric."""
+    f = (metric or {}).get("formula")
+    if f is not None:  # a measure: evaluated per group (true ratios, not averages of ratios)
+        if isinstance(by, list):
+            keys = [df[k] if isinstance(k, str) else k for k in by]
+        else:
+            keys = [df[by] if isinstance(by, str) else by]
+        out = f.eval_groups(df, keys)
+        if len(keys) > 1 and not isinstance(out.index, pd.MultiIndex):
+            out.index = pd.MultiIndex.from_tuples(out.index)
+        if isinstance(by, list) and all(isinstance(k, str) for k in by):
+            out.index = out.index.set_names(by)
+        return out.astype(float)
     col, agg = (metric or {}).get("column"), (metric or {}).get("agg", "count")
     g = df.groupby(by, dropna=True, observed=True)
     if agg == "count" or not col:
@@ -330,6 +367,10 @@ def aggregate(df, by, metric):
 
 
 def total_metric(df, metric):
+    f = (metric or {}).get("formula")
+    if f is not None:
+        v = f.eval_groups(df)
+        return float(v) if v is not None else None
     col, agg = (metric or {}).get("column"), (metric or {}).get("agg", "count")
     if agg == "count" or not col:
         return float(len(df))
@@ -338,6 +379,8 @@ def total_metric(df, metric):
 
 
 def _is_additive(metric):
+    if (metric or {}).get("formula") is not None:
+        return metric["formula"].additive
     return (metric or {}).get("agg", "count") in ("count", "sum")
 
 
@@ -777,7 +820,16 @@ def rows_page(df, page=1, page_size=50, sort=None, desc=False, search=None):
     if search:
         mask = pd.Series(False, index=d.index)
         for c in d.columns:
-            mask |= d[c].astype(str).str.contains(search, case=False, na=False, regex=False)
+            s = d[c]
+            if is_numeric_dtype(s) or is_datetime64_any_dtype(s):
+                # numbers/dates: match the exact text only (fast)
+                try:
+                    num = float(search)
+                    mask |= s == num
+                except ValueError:
+                    pass
+                continue
+            mask |= s.astype(str).str.contains(search, case=False, na=False, regex=False)
         d = d[mask]
     if sort and sort in d.columns:
         d = d.sort_values(sort, ascending=not desc, na_position="last")
@@ -787,3 +839,95 @@ def rows_page(df, page=1, page_size=50, sort=None, desc=False, search=None):
     chunk = d.iloc[(page - 1) * page_size: page * page_size]
     records = [{c: to_py(v) for c, v in zip(chunk.columns, r)} for r in chunk.itertuples(index=False, name=None)]
     return {"rows": records, "columns": list(d.columns), "total": total, "page": page, "page_size": page_size}
+
+
+# ----------------------------------------------------------------------------
+# Root cause for a MEASURE (e.g. Rejection % = SUM(rej)/SUM(prod)*100)
+# ----------------------------------------------------------------------------
+def drivers_measure(df, types, metric, name, direction="high", exclude=None, fmt=None, max_features=40):
+    """Like drivers(), but the outcome is a measure computed per group.
+    Impact of a group = (group value - overall) x its share of rows, so a big group that is a bit
+    worse can matter more than a tiny group that is much worse."""
+    n = len(df)
+    if n < 10:
+        return {"error": "Not enough rows (need at least 10)."}
+    overall = total_metric(df, metric)
+    if overall is None or (isinstance(overall, float) and math.isnan(overall)):
+        return {"error": f"'{name}' can't be calculated for the current rows."}
+    sign = 1 if direction == "high" else -1
+    min_group = max(5, int(n * 0.01))
+    exclude = set(exclude or [])
+    used = set(metric["formula"].columns)
+    cat_cols = [c for c, t in types.items() if t == "category" and c in df.columns and c not in exclude
+                and c not in used and 2 <= df[c].nunique() <= 150]
+    num_cols = [c for c, t in types.items() if t == "numeric" and c in df.columns and c not in exclude and c not in used]
+    scale = abs(overall) if overall else 1.0
+
+    factors, findings = [], []
+    for c in cat_cols[:max_features]:
+        vals = aggregate(df, c, metric)
+        cnt = df.groupby(c, observed=True).size()
+        g = pd.DataFrame({"v": vals, "n": cnt}).dropna()
+        g = g[g["n"] >= min_group]
+        if len(g) < 2:
+            continue
+        spread = math.sqrt(((g["n"] * (g["v"] - overall) ** 2).sum()) / g["n"].sum()) / scale
+        factors.append({"column": c, "kind": "category", "strength": min(1.0, spread), "possible_leak": False})
+        for val, r in g.iterrows():
+            impact = sign * (r["v"] - overall) * r["n"] / n
+            if impact > 0:
+                findings.append({"column": c, "value": str(val), "count": int(r["n"]), "group_value": r["v"],
+                                 "overall": overall, "lift": r["v"] / overall if overall else None, "impact": impact,
+                                 "share_of_rows": r["n"] / n * 100})
+    for c in num_cols[:max_features]:
+        x = df[c]
+        ok = x.notna()
+        if ok.sum() < 20 or x[ok].nunique() < 5:
+            continue
+        try:
+            bins = pd.qcut(x[ok], q=5, duplicates="drop")
+            prof = aggregate(df.loc[ok], bins, metric)
+        except Exception:
+            continue
+        if len(prof) < 3:
+            continue
+        corr = pd.Series(range(len(prof)), dtype=float).corr(pd.Series(prof.values), method="spearman")
+        if corr is None or np.isnan(corr):
+            continue
+        spread = (prof.max() - prof.min()) / scale
+        factors.append({"column": c, "kind": "numeric", "strength": min(1.0, abs(corr) * min(1.0, spread)),
+                        "correlation": float(corr), "possible_leak": False,
+                        "bins": [{"x": str(i), "value": v} for i, v in prof.items()]})
+    factors.sort(key=lambda f: -f["strength"])
+    findings.sort(key=lambda f: -f["impact"])
+
+    combos = []
+    top_cats = [f["column"] for f in factors if f["kind"] == "category"][:5]
+    for a, b in combinations(top_cats, 2):
+        vals = aggregate(df, [a, b], metric)
+        cnt = df.groupby([a, b], observed=True).size()
+        g = pd.DataFrame({"v": vals, "n": cnt}).dropna()
+        g = g[g["n"] >= min_group]
+        for (va, vb), r in g.iterrows():
+            impact = sign * (r["v"] - overall) * r["n"] / n
+            if impact > 0:
+                combos.append({"columns": [a, b], "values": [str(va), str(vb)], "count": int(r["n"]),
+                               "group_value": r["v"], "impact": impact, "lift": r["v"] / overall if overall else None})
+    combos.sort(key=lambda c: -c["impact"])
+
+    unit = "%" if fmt == "percent" else ""
+    fv = lambda v: f"{v:,.2f}{unit}"
+    word = "higher" if direction == "high" else "lower"
+    insights = []
+    for f in findings[:5]:
+        insights.append(f"{f['column']} = '{f['value']}' has {word} {name}: {fv(f['group_value'])} vs {fv(overall)} overall"
+                        + (f" ({f['lift']:.1f}×)" if f["lift"] and direction == "high" else "") + f", across {f['count']:,} rows.")
+    for c in combos[:2]:
+        insights.append(f"Combination {c['columns'][0]} = '{c['values'][0]}' + {c['columns'][1]} = '{c['values'][1]}' "
+                        f"reaches {fv(c['group_value'])} across {c['count']:,} rows.")
+    for f in [f for f in factors if f["kind"] == "numeric"][:2]:
+        if abs(f["correlation"]) >= 0.6:
+            insights.append(f"As {f['column']} increases, {name} {'rises' if f['correlation'] > 0 else 'falls'}.")
+    return to_py({"overall": overall, "is_rate": False, "format": fmt, "rows": n, "direction": direction,
+                  "target_label": name, "factors": factors[:15], "findings": findings[:20], "combos": combos[:10],
+                  "insights": insights, "total_excess": sum(f["impact"] for f in findings) or 1})

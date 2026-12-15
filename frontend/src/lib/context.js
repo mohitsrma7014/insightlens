@@ -16,3 +16,8 @@ export function columnsByType(profile) {
     info: Object.fromEntries(cols.map((c) => [c.name, c])),
   }
 }
+
+/** Enabled measures of a dataset, with a flag telling if they can be summed across groups. */
+export function measuresOf(dataset) {
+  return (dataset?.measures || []).filter((m) => m.enabled !== false)
+}

@@ -10,6 +10,7 @@ Upload any Excel/CSV file and get an interactive dashboard that explains **what 
 | Tab | What it does |
 |---|---|
 | **Data quality** | Finds missing values, invalid entries (e.g. "120 pcs" in a number column), duplicate rows, inconsistent spellings ("Line 1" / "LINE-1"), outliers, and empty or single-value columns. You can fix each issue on its own, fix all issues of one type, or "Fix all recommended". Every step can be undone, and the original file is never changed. A warning banner appears on every tab while issues remain. |
+| **Metrics & rules** | Teach the dashboard your business logic. **Calculated columns** (e.g. `Total Rejection = [Casting Rej] + [Machining Rej]`), **measures** calculated correctly per group (e.g. `Rejection % = SUM([Total Rejection]) / SUM([Production Qty]) * 100`), conditions (`SUM(IF([Setup] = "Yes", 0, [Rejection]))`) and **rules** that remove rows. Production, sales and service data are detected automatically, with one-click suggested measures (Rejection %, Yield %, PPM, Margin %, Avg order value, SLA breach %…). Measures work everywhere: KPIs, charts, trends, Pareto, root cause and the 3D map. |
 | **Overview** | **Smart insights** (auto-found biggest driver, risky combination, 80/20, trend and anomaly, each linking to details), a **3D problem hot-spot map** (drag to rotate, click a bar to drill in, with an exact heatmap toggle), and animated KPI cards with sparklines. Also auto-built charts. Add, edit, duplicate, reorder and resize charts and KPIs. The layout is saved per file. |
 | **Root cause** | Pick the "problem" (e.g. `Status = Rejected`, or a number like `Downtime`). It ranks the factors and groups that explain it, plus two-factor combinations. |
 | **Pareto 80/20** | Finds the "vital few" categories that cause most of the total. |
@@ -52,7 +53,24 @@ Open **http://localhost:5173**
 ### Next time
 Double-click `start_backend.bat` and `start_frontend.bat`, or run the two "runserver" and "npm run dev" commands.
 
+## Formulas (Metrics & rules tab)
+| Kind | Example | Meaning |
+|---|---|---|
+| Calculated column | `COALESCE([Rej A],0) + COALESCE([Rej B],0)` | Per-row value; empty cells count as 0 |
+| Measure | `SUM([Total Rejection]) / SUM([Production Qty]) * 100` | True ratio per group (not an average of row %) |
+| Measure with condition | `SUM(IF([Setup] = "Yes", 0, [Rejection]))` | Don't count setup rows |
+| Measure | `COUNTIF([Status] = "Rejected") / COUNT() * 100` | Share of rows |
+| Rule | `IN([Shift], "Trial", "Test")` | Remove these rows from every analysis |
+
+Functions: `SUM AVG MEDIAN MIN MAX COUNT COUNTIF DISTINCT IF COALESCE ROUND ABS IN CONTAINS ISNULL YEAR MONTH DAY WEEKDAY`, operators `+ - * / = <> < > <= >= AND OR NOT`.
+
+## Performance
+- Excel is read with `python-calamine` (5–10× faster than openpyxl, automatic fallback).
+- Prepared data and every analysis result are cached per data version, so tabs and repeated filters are instant.
+- Tested: 200k-row Excel loads in ~4 s; 1M-row CSV in ~16 s; charts/KPIs then answer in well under 1 s.
+
 ## Try it
+Upload `sample_data/sample_production_multi_rejection.xlsx` and open **Metrics & rules → Add all** to see business logic in action (3 rejection columns, setup rows).
 Upload `sample_data/sample_messy_data.xlsx` to see the data quality checks and cleaning in action, or
 upload `sample_data/sample_quality_data.xlsx` (clean). It is synthetic manufacturing data with planted causes:
 - Supplier "Apex Metals" has a high rejection rate
@@ -64,7 +82,10 @@ upload `sample_data/sample_quality_data.xlsx` (clean). It is synthetic manufactu
 ```
 backend/
   api/analytics.py   ← all analysis logic (typing, filters, trends, pareto, drivers, anomalies)
-  api/store.py       ← file ingest + in-memory cache
+  api/store.py       ← file ingest, data pipeline + caches
+  api/formula.py     ← safe formula engine (calculated columns, measures, rules)
+  api/suggest.py     ← detects production / sales / service data and suggests measures
+  api/smart.py       ← smart insights, KPI sparklines, factor matrix
   api/views.py       ← REST endpoints
 frontend/src/
   App.jsx            ← layout, dataset + filter state

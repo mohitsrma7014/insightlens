@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AGG_LABELS } from '../lib/format'
+import { AGG_LABELS, isAdditiveFormula } from '../lib/format'
 import { useApp } from '../lib/context'
 
 export function Field({ label, children, className = '' }) {
@@ -40,31 +40,37 @@ export function Seg({ value, onChange, options }) {
   )
 }
 
-/** Choose what to measure: row count, or an aggregate of a numeric column. */
-export function MetricPicker({ value, onChange, label = 'Measure' }) {
-  const { cols } = useApp()
+/** Choose what to measure: one of your measures, row count, or an aggregate of a numeric column. */
+export function MetricPicker({ value, onChange, label = 'Measure', additiveOnly = false }) {
+  const { cols, dataset } = useApp()
   const m = value || { agg: 'count' }
-  const colValue = m.agg === 'count' || !m.column ? '' : m.column
+  const measures = (dataset.measures || []).filter((x) => x.enabled !== false && (!additiveOnly || isAdditiveFormula(x.formula)))
+  const sel = m.measure ? `m:${m.measure}` : m.agg !== 'count' && m.column ? `c:${m.column}` : 'count'
   return (
     <>
       <Field label={label}>
         <select
           className="select"
-          value={colValue}
+          value={sel}
           onChange={(e) => {
-            const c = e.target.value
-            onChange(c ? { column: c, agg: m.agg && m.agg !== 'count' ? m.agg : 'sum' } : { agg: 'count' })
+            const v = e.target.value
+            if (v.startsWith('m:')) onChange({ measure: v.slice(2) })
+            else if (v.startsWith('c:')) onChange({ column: v.slice(2), agg: m.agg && m.agg !== 'count' && !m.measure ? m.agg : 'sum' })
+            else onChange({ agg: 'count' })
           }}
         >
-          <option value="">Row count</option>
-          {cols.numeric.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
+          {measures.length > 0 && (
+            <optgroup label="★ Your measures">
+              {measures.map((x) => <option key={x.name} value={`m:${x.name}`}>{x.name}</option>)}
+            </optgroup>
+          )}
+          <optgroup label="Basic">
+            <option value="count">Row count</option>
+            {cols.numeric.map((c) => <option key={c} value={`c:${c}`}>{c}</option>)}
+          </optgroup>
         </select>
       </Field>
-      {colValue && (
+      {sel.startsWith('c:') && (
         <Field label="Aggregation">
           <select className="select" value={m.agg} onChange={(e) => onChange({ ...m, agg: e.target.value })}>
             {['sum', 'mean', 'median', 'min', 'max', 'nunique'].map((a) => (

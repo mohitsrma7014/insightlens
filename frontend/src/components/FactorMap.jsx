@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { useApp } from '../lib/context'
 import { useAnalysis } from '../lib/useAnalysis'
-import { fmt } from '../lib/format'
+import { fmt, fmtM } from '../lib/format'
 import { reducedMotion } from '../lib/motion'
 import { Card, Empty, ErrorBox, Field, Loading, Seg, Select } from './ui'
 
@@ -192,6 +192,7 @@ function Bars3D({ data, height = 420, onPick }) {
       } else setTip(null)
     }
     const onUp = (e) => {
+      if (!dragging) return // the press started somewhere else on the page
       if (!moved) {
         const { hit } = pick(e)
         if (hit) pickRef.current?.(hit.userData.cell)
@@ -268,7 +269,7 @@ function Bars3D({ data, height = 420, onPick }) {
       {tip && (
         <div className="three-tip tooltip" style={{ left: tip.x, top: tip.y }}>
           <div className="tt-title">{tip.cell.x} · {tip.cell.y}</div>
-          <div className="tt-row"><i style={{ background: rgb(divergingColor(tip.cell.value, data.overall, Math.min(...data.cells.map((c) => c.value)), Math.max(...data.cells.map((c) => c.value)))) }} /><b>{data.is_rate ? `${(tip.cell.value * 100).toFixed(1)}%` : fmt(tip.cell.value)}</b><span>vs {data.is_rate ? `${(data.overall * 100).toFixed(1)}%` : fmt(data.overall)} overall</span></div>
+          <div className="tt-row"><i style={{ background: rgb(divergingColor(tip.cell.value, data.overall, Math.min(...data.cells.map((c) => c.value)), Math.max(...data.cells.map((c) => c.value)))) }} /><b>{data.is_rate ? `${(tip.cell.value * 100).toFixed(1)}%` : fmtM(tip.cell.value, data.format)}</b><span>vs {data.is_rate ? `${(data.overall * 100).toFixed(1)}%` : fmtM(data.overall, data.format)} overall</span></div>
           <div className="tt-row"><span>{tip.cell.count.toLocaleString()} rows</span></div>
           <div className="tt-hint">Click to filter</div>
         </div>
@@ -283,7 +284,7 @@ function Heatmap({ data, onPick }) {
   const lo = Math.min(...vals, data.overall)
   const hi = Math.max(...vals, data.overall)
   const byKey = Object.fromEntries(data.cells.map((c) => [`${c.x}|${c.y}`, c]))
-  const fmtV = (v) => (data.is_rate ? `${(v * 100).toFixed(0)}%` : fmt(v))
+  const fmtV = (v) => (data.is_rate ? `${(v * 100).toFixed(0)}%` : data.format === 'percent' ? `${v.toFixed(1)}%` : fmt(v))
   return (
     <div style={{ overflowX: 'auto' }}>
       <div className="heat" style={{ gridTemplateColumns: `110px repeat(${data.xs.length}, minmax(46px, 1fr))` }}>
@@ -313,7 +314,7 @@ function Heatmap({ data, onPick }) {
 /** Two-factor hot-spot map (3D or heatmap). */
 export default function FactorMap({ target, defaultX, defaultY, title = 'Problem hot-spots', sub }) {
   const { dataset, cols, filters, addFilter } = useApp()
-  const usable = useMemo(() => cols.category.filter((c) => c !== target?.column && cols.info[c].unique >= 2 && cols.info[c].unique <= 40), [cols, target])
+  const usable = useMemo(() => cols.category.filter((c) => c !== target?.column && cols.info[c].unique >= 2 && cols.info[c].unique <= 40), [cols, target?.column])
   const [x, setX] = useState(defaultX && usable.includes(defaultX) ? defaultX : usable[0])
   const [y, setY] = useState(defaultY && usable.includes(defaultY) && defaultY !== x ? defaultY : usable.find((c) => c !== (defaultX || usable[0])))
   const [mode, setMode] = useState('3d')
@@ -323,7 +324,7 @@ export default function FactorMap({ target, defaultX, defaultY, title = 'Problem
     if (defaultY && usable.includes(defaultY)) setY(defaultY)
   }, [defaultX, defaultY, usable])
 
-  const body = { x, y, target: target?.column ? target : null, filters }
+  const body = { x, y, target: target?.column || target?.measure ? target : null, filters }
   const { data, loading, error } = useAnalysis(dataset.id, 'matrix', body, !!(x && y && x !== y))
   const onPick = useMemo(() => (c) => { addFilter({ column: x, op: 'in', value: [c.x] }); addFilter({ column: y, op: 'in', value: [c.y] }) }, [x, y, addFilter])
 
@@ -331,7 +332,7 @@ export default function FactorMap({ target, defaultX, defaultY, title = 'Problem
   const vals = data?.cells?.map((c) => c.value) || []
   const lo = vals.length ? Math.min(...vals) : 0
   const hi = vals.length ? Math.max(...vals) : 0
-  const fv = (v) => (data?.is_rate ? `${(v * 100).toFixed(1)}%` : fmt(v))
+  const fv = (v) => (data?.is_rate ? `${(v * 100).toFixed(1)}%` : fmtM(v, data?.format))
 
   return (
     <Card

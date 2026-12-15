@@ -372,3 +372,38 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- Metrics & rules ---------- */
+.explain { padding: 14px 16px; border-radius: var(--radius); background: var(--accent-soft); border: 1px solid rgba(51,140,237,.25); margin-bottom: 16px; font-size: 13.5px; animation: fadeUp .5s var(--ease) both; }
+.sug-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 10px; }
+.sug { border: 1px solid var(--border); background: var(--surface-2); border-radius: 12px; padding: 11px 12px; display: flex; flex-direction: column; gap: 6px; transition: border-color .2s, transform .2s var(--ease); animation: fadeUp .5s var(--ease) both; }
+.sug:hover { border-color: var(--accent); transform: translateY(-2px); }
+.sug-top { display: flex; align-items: center; gap: 8px; }
+code.formula-inline { display: block; font-family: "Cascadia Code", Consolas, ui-monospace, monospace; font-size: 12px; background: var(--surface-3); padding: 5px 8px; border-radius: 6px; white-space: pre-wrap; word-break: break-word; color: var(--ink); margin-top: 3px; }
+textarea.formula { height: auto; padding: 9px 10px; font-family: "Cascadia Code", Consolas, ui-monospace, monospace; font-size: 13px; resize: vertical; line-height: 1.5; }
+.formula-status { min-height: 20px; }
+.chips-box { display: flex; flex-wrap: wrap; gap: 5px; max-height: 120px; overflow: auto; }
+.tok { border: 1px solid var(--border-strong); background: var(--surface-2); border-radius: 6px; padding: 3px 8px; font-size: 12px; cursor: pointer; transition: all .15s; }
+.tok:hover { border-color: var(--accent); background: var(--accent-soft); }
+.tok.col { font-weight: 600; }
+.tok.fn { font-family: "Cascadia Code", Consolas, monospace; color: var(--accent); }
+.examples { display: flex; flex-direction: column; gap: 5px; }
+.example { display: flex; gap: 10px; align-items: center; text-align: left; border: 1px dashed var(--border-strong); background: transparent; border-radius: 8px; padding: 6px 9px; cursor: pointer; font-size: 12px; color: var(--ink-2); }
+.example:hover { border-color: var(--accent); color: var(--ink); }
+.example span { flex: 0 0 210px; }
+.example code { font-family: "Cascadia Code", Consolas, monospace; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kind-ico { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; background: var(--accent-soft); color: var(--accent); font-size: 13px; margin-right: 4px; }
+.t.logic td { white-space: normal; vertical-align: top; max-width: none; }
+.t.logic tr.off { opacity: .5; }
+.switch { position: relative; display: inline-block; width: 30px; height: 17px; margin-top: 2px; }
+.switch input { opacity: 0; width: 0; height: 0; }
+.switch span { position: absolute; inset: 0; border-radius: 10px; background: var(--surface-3); border: 1px solid var(--border-strong); cursor: pointer; transition: background .2s; }
+.switch span::after { content: ""; position: absolute; width: 11px; height: 11px; left: 2px; top: 2px; border-radius: 50%; background: var(--ink-2); transition: transform .2s var(--ease), background .2s; }
+.switch input:checked + span { background: var(--accent); border-color: var(--accent); }
+.switch input:checked + span::after { transform: translateX(13px); background: #fff; }
+.guide { font-size: 12px; color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--border); border-radius: 9px; padding: 9px 11px; line-height: 1.55; }
+.guide b { color: var(--ink); }
+.picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.pick { border: 1px solid var(--border-strong); background: var(--surface-2); border-radius: 16px; padding: 4px 10px; font-size: 12px; cursor: pointer; transition: all .15s; }
+.pick:hover { border-color: var(--accent); background: var(--accent-soft); }
+.lbanner { display: flex; align-items: center; gap: 10px; padding: 9px 26px; background: var(--accent-soft); border-bottom: 1px solid var(--border); font-size: 13px; animation: slideDown .4s var(--ease); }

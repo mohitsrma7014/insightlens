@@ -30,7 +30,7 @@ const sameStep = (a, b) => {
 
 export function useQuality() {
   const { dataset } = useApp()
-  return useAnalysis(dataset.id, 'quality', { v: dataset.updated_at })
+  return useAnalysis(dataset.id, 'quality', {})
 }
 
 export function QualityBanner({ onOpen }) {
